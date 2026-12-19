@@ -47,7 +47,7 @@ test('six control orders match; bookmarks, cancellations and failed candidates n
   const base=s.document
   ok(s.begin(id,part));ok(s.preview({angles:{yaw:5}}));ok(s.preview({angles:{yaw:20}}))
   const last=s.document
-  assert.equal(s.preview({angles:{yaw:40}}).code,'ANGLE_LIMIT')
+  assert.equal(s.preview({angles:{yaw:181}}).code,'ANGLE_LIMIT')
   assert.equal(s.document,last)
   assert.throws(()=>saveProject(s),/ACTIVE_TRANSACTION/)
   ok(s.commit());assert.equal(s.revision,1)
@@ -60,6 +60,33 @@ test('six control orders match; bookmarks, cancellations and failed candidates n
   assert.equal(s.document,last)
   ok(s.undo());assert.equal(s.document,base)
 })
+test('Occlusion is reversible across previews, history, reload and explicit visibility',()=>{
+  const s=session()
+  const ref={part:'body',index:14}
+  ok(s.visibility(id,ref,false))
+  const initial=s.document
+  ok(s.begin(id,part))
+  ok(s.preview({angles:{yaw:90}}))
+  assert.ok(s.document.people[0].parts.body[15].occluded)
+  s.cancel()
+  assert.equal(s.document,initial)
+  ok(yaw(s,90))
+  const right=s.document
+  ok(s.undo())
+  assert.equal(s.document,initial)
+  ok(s.redo())
+  assert.equal(s.document,right)
+  const restored=roundTrip(s)
+  assert.deepEqual(writePose(restored.document,{flattenVisibility:true}),writePose(right,{flattenVisibility:true}))
+  assert.ok(restored.document.people[0].parts.body[15].occluded)
+  ok(yaw(restored,-90))
+  const left=restored.document.people[0].parts
+  assert.ok(!left.body[15].occluded&&left.body[14].occluded)
+  ok(yaw(restored,0))
+  assert.equal(restored.document.people[0].parts.body[14].visible,false)
+  assert.deepEqual(writePose(restored.document,{flattenVisibility:true}),writePose(initial,{flattenVisibility:true}))
+})
+
 test('manual visibility carries hidden eye aliases without changing confidence; manual changes rebase only their part',()=>{
   const s=session()
   const ref={part:'body',index:14}

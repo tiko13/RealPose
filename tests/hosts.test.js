@@ -8,7 +8,7 @@ const turn=(s,yaw)=>assert.ok(s.edit('person-1','head',{angles:{yaw}}).ok)
 test('reference checks destination and revision on both sides of staging; draft survives failure',async()=>{
   const s=fresh()
   let open=true,published=null,discarded=0
-  const host={current:()=>open,render:async doc=>new Blob([JSON.stringify(writePose(doc))],{type:'image/png'}),
+  const host={current:()=>open,render:async doc=>new Blob([JSON.stringify(writePose(doc,{flattenVisibility:true}))],{type:'image/png'}),
     async stage(value){
       await new Promise(resolve=>setTimeout(resolve,5))
       return {commit(){published=value;return true},discard(){discarded++}}
@@ -24,7 +24,9 @@ test('reference checks destination and revision on both sides of staging; draft 
   assert.equal(await applyReference(s,host),2)
   assert.equal(published.revision,s.revision)
   assert.deepEqual(JSON.parse(await published.png.text()),published.pose)
-  assert.deepEqual(published.project.currentPose,published.pose)
+  assert.deepEqual(published.project.currentPose,writePose(s.document))
+  assert.equal(published.pose.people[0].pose_keypoints_2d[53],0)
+  assert.equal(published.project.currentPose.people[0].pose_keypoints_2d[53],1)
   assert.equal(loadProject(published.project).session.state('person-1','head').angles.yaw,20)
 })
 test('nested apply is provisional, cancel discards, placement applied exactly once and stale drafts fail',()=>{

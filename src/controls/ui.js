@@ -69,7 +69,9 @@ export const round=n=>+n.toFixed(5)
 export const signed=n=>n>0?'+'+round(n):String(round(n))
 export function channels(ui,state) {
   const {rig,angles}=state
-  if(!rig) return []
+  const size=ui.mode==='body'&&state.size.percent?
+    [{key:'percent',section:'size',label:'Pose scale',min:1,max:100,step:1,reset:100}]:[]
+  if(!rig) return size
   if(ui.tab==='gesture') return gestureControls(rig).map(c=>({...c,section:'gesture'}))
   if(ui.tab==='expression') {
     const controls=expressionControls(rig)
@@ -81,7 +83,7 @@ export function channels(ui,state) {
   }
   const head=ui.part==='head',body=ui.part==='body'
   const [a,b,c,d]=rig.parent
-  return ['yaw','pitch','roll'].map((key,i)=>{
+  return [...size,...['yaw','pitch','roll'].map((key,i)=>{
     const sign=i===1||a*d-b*c>0?1:-1
     let [min,max]=rig.limits[key]
     if(sign<0) [min,max]=[-max,-min]
@@ -89,10 +91,16 @@ export function channels(ui,state) {
       min=Math.min(min,angles.roll*sign)
       max=Math.max(max,angles.roll*sign)
     }
-    return {key,min,max,sign,section:'angles',disabled:!state.axes.includes(key)||min===max,
+    let note=''
+    if(head&&i!==2) {
+      if(!state.axes.includes(key)) note=state.quality==='limited'?
+        'Uncertain depth. Use approximate fit or calibrate.':'Uncertain depth. Calibrate to enable.'
+      else if(state.quality==='limited') note='Estimated from the visible face.'
+    }
+    return {key,min,max,sign,note,section:'angles',disabled:!state.axes.includes(key)||min===max,
       label:body?['Turn','Pitch','Tilt'][i]:[head?'Turn':'Twist',head?'Nod':'Bend',head?'Tilt':'Rotate'][i],
       hint:head||body?['Right','Down','Clockwise'][i]:['Long axis','Across palm','Clockwise'][i],axis:'YXZ'[i]}
-  })
+  })]
 }
 export const valueOf=(state,c)=> (state[c.section]?.[c.key]??(c.key==='intensity'?1:0))*(c.sign??1)
 export function change(c,v) {
@@ -102,17 +110,17 @@ export function change(c,v) {
   return {[c.section]:g}
 }
 function slider(c) {
-  const disabled=c.disabled?' disabled':'', unit=c.axis?'°':''
+  const disabled=c.disabled?' disabled':'', unit=c.axis?'°':c.section==='size'?'%':''
   const attr=' min="'+c.min+'" max="'+c.max+'" data-control="'+c.key+'" step="any" '+disabled
   return `<div class="axis stack${c.disabled?' disabled':''}">
     <div class="row">
     ${c.axis?'<span class="tag">'+c.axis+'</span>':''}<label for="r-${c.key}">${c.label}</label>
     ${c.axis?'<small>+ '+c.hint+'</small>':''}<div class="fill"></div>
     <div class="number"><input aria-label="${c.label} value" type="number"${attr}><span>${unit}</span></div>
-    ${ib('reset-'+c.key,'reset','Reset '+c.label)}</div>
+    ${ib('reset-'+c.key,'reset',c.section==='size'?'Fit pose to frame':'Reset '+c.label)}</div>
     <input id="r-${c.key}" type="range"${attr}>
-    ${c.axis?'<div class="row between extents"><span>'+signed(c.min)+'°</span><span>0°</span><span>'+signed(c.max)+'°</span></div>':''}
-    </div>`
+    ${c.axis?'<div class="row between extents"><span>'+signed(c.min)+'°</span><span>'+signed((c.min+c.max)/2)+'°</span><span>'+signed(c.max)+'°</span></div>':''}
+    </div>${c.note?'<small>'+c.note+'</small>':''}`
 }
 const bodyLabels={whole:'Whole body',torso:'Torso',leftArm:'Left upper arm',leftForearm:'Left forearm',
   rightArm:'Right upper arm',rightForearm:'Right forearm',leftThigh:'Left thigh',leftShin:'Left shin',
@@ -121,19 +129,22 @@ const bodyLabels={whole:'Whole body',torso:'Torso',leftArm:'Left upper arm',left
 /** Route every input method through the same selected chain. */
 export function selectionChange(ui,changes) {
   if(ui.mode!=='body') return changes
-  const target=ui.segment==='whole'?changes:{segments:{[ui.segment]:changes.angles}}
+  const target=changes.size||ui.segment==='whole'?changes:{segments:{[ui.segment]:changes.angles}}
   return {...target,allowOutside:ui.allowOutside}
 }
 
 function bodyInspector(ui,state) {
-  const heading='<section><div class="row between"><h2>Body</h2><span class="badge warn">Estimated depth</span></div>'
+  const size=ui.channels.find(c=>c.section==='size')
+  const heading='<section><div class="row between"><h2>Body</h2><span class="badge warn">Estimated depth</span></div>'+
+    (size?slider(size)+'<small>100% fits the whole pose to the frame.</small>':'')+
+    check('allowOutside','Allow outside the frame',ui.allowOutside)
   if(!state.rig) return heading+'<small id="warnings"></small>'+btn('joints','Place joints','joints')+'</section>'
   const options=Object.entries(bodyLabels).filter(([key])=>key==='whole'||state.segments[key])
   return heading+select('segment','Rotate',options,ui.segment)+'</section>'+
-    '<section>'+ui.channels.map(slider).join('')+btn('clear','Reset rotation','reset')+
+    '<section>'+ui.channels.filter(c=>c.section==='angles').map(slider).join('')+btn('clear','Reset rotation','reset')+
     btn('clearBody','Reset all body rotations')+'</section>'+
     '<section>'+tip('Select a joint or choose a part above. Drag inside the ring to turn or pitch. Drag its edge to tilt.')+
-    check('ghost','Show starting points',ui.ghost)+check('allowOutside','Allow rotation outside the frame',ui.allowOutside)+
+    check('ghost','Show starting points',ui.ghost)+
     '<small id="warnings" hidden></small></section>'
 }
 
@@ -149,8 +160,8 @@ export function inspector(ui,state) {
   html+='<div class="tabs">'+btn('angles','Rotation','','plain '+(rotate?'on':''))+btn(other,head?'Expression':'Gesture','','plain '+(!rotate?'on':''))+'</div></section>'
   if(rig) {
     if(rotate) {
-      html+='<section>'+ui.channels.map(slider).join('')+btn('clear','Reset rotation','reset')+'</section>'
-      html+='<section>'+tip(head?'Drag the head to turn or nod. Drag the outer ring to tilt.':'Drag over the palm to twist or bend. Use Rotate for a wrist turn.')+
+      html+='<section>'+(head?'<small id="head-view"></small>':'')+ui.channels.map(slider).join('')+btn('clear','Reset rotation','reset')+'</section>'
+      html+='<section>'+tip(head?'Turn or nod to hide and reveal landmarks automatically. Drag the ring to tilt.':'Drag over the palm to twist or bend. Use Rotate for a wrist turn.')+
         check('ghost','Show starting points',ui.ghost)+(head?check('contour','Adjust jaw outline',state.contour):'')+'</section>'
     } else {
       const presets=head?expressionPresets:gesturePresets
@@ -162,7 +173,7 @@ export function inspector(ui,state) {
     }
   } else html+='<section><small>'+(head?'Place eyes, ears and a nose in Joints mode, or set a pivot and scale.':'Add a hand at the wrist, or choose a pivot and scale.')+'</small></section>'
   html+='<section><small id="warnings" hidden></small>'
-  if(quality==='limited'&&!state.axes.includes('yaw')) html+=btn('confirm','Use approximate fit')
+  if(quality==='limited'&&(!state.axes.includes('yaw')||!state.axes.includes('pitch'))) html+=btn('confirm','Use approximate fit')
   html+=btn('calibrate','Calibrate','tool')
   if(!head||rig) html+=btn('add',head?'Add or restore face':'Add or repair hand','plus')
   html+='</section>'

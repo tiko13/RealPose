@@ -8,6 +8,8 @@
 
 Start with an OpenPose or DWPose file, drop in a photo, or use the included figure. RealPose estimates depth from a single view, rotates the landmarks in 3D, then projects them back onto the 2D canvas. You can export the new pose as JSON or a clean PNG guide.
 
+> **Turn a profile toward the camera.** Even if a photo shows only one eye, RealPose can use the visible side and a 3D head model to estimate the other. As you turn the head, landmarks slip out of view and reappear automatically. [Try it with a photo](#work-from-a-photo).
+
 ## Quick start
 
 With Git and Node.js installed, clone the repository and start the local studio. The editor and photo detector work directly from the checkout.
@@ -56,7 +58,13 @@ Try **Wave** with **Wink** and a left-hand **V sign**. The studio includes seven
 
 ### Work from a photo
 
-Drop an image onto the studio to add one detected person in a new tab. To borrow only the face or hands, open **Presets**, set **Detect in photo** to **Face** or **Hands**, then click **Load photo**. Photo detection runs locally using the bundled [MediaPipe models](examples/editor/vision/README.md).
+Drop a photo into the studio. Try a side profile or a face at a steep angle. RealPose adds the detected person in a new tab. When it finds enough landmarks, it keeps the measured points and estimates the missing ones to complete a 70-point face.
+
+1. Choose **Head → Rotation**. Drag **Turn** until **Head view** shows 0° turn. Watch the far eye appear.
+2. Adjust **Nod** and **Tilt**, then turn past profile. The sliders show changes from the starting pose. **Head view** shows the resulting angle, with up to 180° of turn in either direction and 90° of nod up or down.
+3. Open **Joints** to inspect or correct points marked **estimated**. Save an **Editable project** to keep the hidden points and continue rotating later.
+
+To borrow only the face or hands, open **Presets**, set **Detect in photo** to **Face** or **Hands**, then click **Load photo**. Photo detection runs locally using the bundled [MediaPipe models](examples/editor/vision/README.md).
 
 ## Save your work
 
@@ -97,7 +105,7 @@ if (!result.ok) throw new Error(result.code)
 console.log(JSON.stringify(writePose(session.document)))
 ```
 
-For your own data, replace `fullBodyPose()` with the parsed JSON and choose the matching [layout and coordinate units](docs/topology.md). Use `frontal: true` only for a known frontal starting pose.
+For your own data, replace `fullBodyPose()` with the parsed JSON and choose the matching [layout and coordinate units](docs/topology.md). Use `frontal: true` only for a known frontal starting pose. For a fresh detection, use `createSession(pose, { inferFaces: true })` to [estimate missing facial landmarks](docs/head.md#frame-and-fit).
 
 - [Sessions and integration](docs/session.md) covers previews, undo, calibration and project serialization.
 - [Embedding the editor](docs/editor.md#embedding) shows how to mount the controls in a browser app.

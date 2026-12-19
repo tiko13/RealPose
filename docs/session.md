@@ -25,9 +25,9 @@ Use `historyLimit: 0` for external history, or pass `onCommit({before, after, re
 | --- | --- |
 | `calibrate(id, part, options)` | Capture the current pixels as a new rest. Explicitly recalibrate a weak fit or pass `{confirmed:true}` for limited controls. |
 | `reset()` | Restore the whole original including deleted people and canvas bounds. |
-| `move`, `place`, `erase`, `visibility` | Use a reference such as `{part:'body',index:0}`. Move or place takes x and y. Visibility takes a boolean. Geometry edits rebase the affected part. A wrist move carries its hand. |
+| `move`, `place`, `erase`, `visibility` | Use a reference such as `{part:'body',index:0}`. Move and place take x, y and an optional final boolean to allow off-frame positions. Visibility takes a boolean. Geometry edits rebase the affected part. A wrist move carries its hand. |
 | `previewFace`, `previewHand`, `addFace`, `addHand` | Preview a patch, then apply an explicit creation or repair. Face accepts a replace boolean. Hand accepts side and placement options. |
-| `transform(id, matrix, part)` | Apply a uniform similarity or reflection to a part or the default whole person. Use Canvas affine order [a,b,c,d,e,f]. |
+| `transform(id, matrix, part, allowOutside = false)` | Apply a uniform similarity or reflection to a part or the default whole person. Use Canvas affine order [a,b,c,d,e,f]. |
 | `mirror(id)`, `swing(id, degrees)`, `rotateForearm(id, part, degrees)` | Reflect across canvas center, swing at neck or rotate at elbow. |
 | `rotateJoint(id, ref, degrees, allowOutside = false)` | Rotate the connected limb in the image plane. Positive values turn clockwise. Pass `true` to allow affected points beyond the canvas. |
 | `crop(x, y, width, height, scale)` | Subtract the origin and apply uniform scale into the final dimensions. Any clipped point rejects the operation. |
@@ -35,7 +35,9 @@ Use `historyLimit: 0` for external history, or pass `onCommit({before, after, re
 
 Inputs with no usable scale or anchors return `UNAVAILABLE` until placed or calibrated. Failed actions report `ok:false`, a code and, when available, limiting references. Examples include `OUT_OF_BOUNDS`, `MISSING_POINT`, `INVALID_TRANSFORM`, `INVALID_CALIBRATION`, `INVALID_CONTROL` and `NO_TRANSACTION`. Low-level adapters throw on invalid input. Check a projection's discriminant before calling `applyPatch`.
 
-For interactive joint rotation, call `session.begin(id, 'person')` and send `session.preview({rotate: {ref: {part:'body',index:3}, degrees:30, allowOutside:false}})` for the right elbow. Each angle is relative to the pose at pointer down. Commit on release or cancel to restore the pose. The optional final boolean on `swing` and `rotateForearm` has the same effect. Ordinary point moves and crops still check frame bounds.
+For interactive joint rotation, call `session.begin(id, 'person')` and send `session.preview({rotate: {ref: {part:'body',index:3}, degrees:30, allowOutside:false}})` for the right elbow. Each angle is relative to the pose at pointer down. Commit on release or cancel to restore the pose. The optional final boolean on `swing` and `rotateForearm` has the same effect. For positioning previews, pass the same boolean inside the move, reach or translate object, for example `session.preview({move:{ref, x:-10, y:80, allowOutside:true}})`. Bounds checks are on by default.
+
+Use `session.edit(id, 'body', {size:{percent:80}})` or preview the same change in a body transaction. Size is the larger of the figure’s width and height as percentages of the canvas dimensions, including hidden points. The uniform transform preserves all rigs. To exceed 100% or keep the pivot fixed at the figure’s center near an edge, pass `allowOutside:true` alongside `size`.
 
 ## Body rotation
 

@@ -8,10 +8,10 @@ const rad = Math.PI / 180
  * canvas coordinates. Width is a measured, candidate-independent pixel span.
  * @param {Observation[]} observations
  * @param {number} width
- * @param {{yaw?:number,pitch?:number,robust?:boolean}} [options]
+ * @param {{yaw?:number,pitch?:number,robust?:boolean,profile?:number}} [options]
  * @returns {Result|null}
  */
-export function searchFit(observations,width,{yaw=60,pitch=40,robust=true}={}) {
+export function searchFit(observations,width,{yaw=60,pitch=40,robust=true,profile=0}={}) {
   const n=observations.length
   if (n<2 || !(width>1e-8 && Number.isFinite(width)) ||
       ![yaw,pitch].every(v=>Number.isFinite(v)&&v>=0&&v<=90)) return null
@@ -92,6 +92,12 @@ export function searchFit(observations,width,{yaw=60,pitch=40,robust=true}={}) {
     return best
   }
   const refined=seeds.map(seed=>refine(refine(seed,4,1),7,10)).sort(byError)
+  // Three unilateral anchors admit a second, nearly frontal solution.
+  // Prefer a consistent visible side only among near-equal fits.
+  if(profile) {
+    const rank=f=>f.score+.02*Math.max(0,1-profile*f.baseline.yaw/65)
+    refined.sort((a,b)=>rank(a)-rank(b))
+  }
   const best=refined[0]
   best.ambiguous=refined.some(candidate=>separation(candidate,best)>12 && candidate.score<=best.score+.005)
   return best

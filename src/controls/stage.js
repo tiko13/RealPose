@@ -9,6 +9,7 @@ export function stage(canvas,ui,session,state,person) {
   const center=()=>({x:w/2,y:h/2})
   const matrix=()=>view
   function jointFrame() {
+    if(ui.reach||ui.dragLayer!=='joint') return null
     const selected=person()
     if(ui.mode!=='joints'||!ui.showRing||ui.placing||!selected) return null
     const plan=rotationPlan(selected.parts,ui.ref)
@@ -36,7 +37,7 @@ export function stage(canvas,ui,session,state,person) {
     const rect=canvas.getBoundingClientRect()
     const delta={x:(rect.width-w)/2,y:(rect.height-h)/2}
     w=rect.width;h=rect.height
-    k=window.devicePixelRatio||1
+    k=canvas.ownerDocument.defaultView.devicePixelRatio||1
     canvas.width=Math.round(w*k)
     canvas.height=Math.round(h*k)
     if(auto==='fit') fit()
@@ -55,10 +56,40 @@ export function stage(canvas,ui,session,state,person) {
     const local=transform(inverse(view),p)
     setView({zoom:z,x:p.x-local.x*z,y:p.y-local.y*z})
   }
-  function fit() {
+  // Hidden landmarks are selectable in Joints too.
+  function bounds() {
     const doc=session.document
-    const z=Math.max(.001, Math.min((w-26)/doc.width,(h-Math.min(h*.28,128))/doc.height))
-    setView({zoom:z,x:(w-doc.width*z)/2,y:(h-doc.height*z)/2},'fit')
+    let left=0,top=0,right=doc.width,bottom=doc.height,clipped=false
+    for(const {parts} of doc.people) for(const points of Object.values(parts)) {
+      for(const p of points) {
+        if(!p.present||(p.x>=0&&p.x<=doc.width&&p.y>=0&&p.y<=doc.height)) continue
+        left=Math.min(left,p.x);top=Math.min(top,p.y)
+        right=Math.max(right,p.x);bottom=Math.max(bottom,p.y)
+        const {x,y}=transform(view,p)
+        if(x<12||x>w-12||y<12||y>h-12) clipped=true
+      }
+    }
+    return {left,top,width:right-left,height:bottom-top,clipped}
+  }
+  function fit({left,top,width,height}=bounds()) {
+    const expanded=width>session.document.width||height>session.document.height
+    const margin=expanded?Math.min(w*.28,112):26
+    const z=Math.max(.001,Math.min((w-margin)/width,(h-Math.min(h*.28,128))/height))
+    setView({zoom:z,x:(w-width*z)/2-left*z,y:(h-height*z)/2-top*z},'fit')
+  }
+  let lastDoc=null,previewing=false
+  function update() {
+    // Pointer input uses the view at drag start. Keep it steady until release
+    // unless an outlying point would disappear from the viewport.
+    const changed=lastDoc!==session.document||previewing!==session.active
+    lastDoc=session.document
+    previewing=session.active
+    if(changed&&(ui.mode==='body'||ui.mode==='joints')) {
+      const area=bounds()
+      if(auto==='fit'&&(!previewing||area.clipped)) return fit(area)
+      if(!previewing&&area.clipped) return fit(area)
+    }
+    render()
   }
   function focusPart() {
     if(ui.mode==='joints'||ui.mode==='body') return fit()
@@ -165,22 +196,12 @@ export function stage(canvas,ui,session,state,person) {
         ctx.restore()
       }
       if(ui.grid) grid()
-      ctx.strokeStyle='#424651';ctx.lineWidth=1;ctx.strokeRect(dim.x,dim.y,dim.width,dim.height)
     }
     ctx.save()
     ctx.transform(...view)
-    if((ui.mode==='joints'||ui.mode==='body')&&!ui.guide&&selected) {
-      // Outside the document show a dim continuation, excluded from clean output.
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(-view[4]/view[0],-view[5]/view[0],w/view[0],h/view[0])
-      ctx.rect(0,0,doc.width,doc.height)
-      ctx.clip('evenodd')
-      ctx.globalAlpha=.43
-      drawPose(ctx,{...doc,people:[selected]},{background:null})
-      ctx.restore()
+    if(ui.guide) {
+      ctx.beginPath();ctx.rect(0,0,doc.width,doc.height);ctx.clip()
     }
-    ctx.beginPath();ctx.rect(0,0,doc.width,doc.height);ctx.clip()
     if(!ui.guide&&selected&&doc.people.length>1) {
       // Keep overlapping imports distinguishable without changing export order.
       ctx.save()
@@ -191,11 +212,20 @@ export function stage(canvas,ui,session,state,person) {
     } else drawPose(ctx,doc,{background:null})
     if(!ui.guide&&selected) drawFaceLines(ctx,selected.parts.face,'#e1e8ff80',1.25/view[0])
     ctx.restore()
+    if(!ui.guide) {
+      // Shade the grid and every figure past the frame, leaving handles clear.
+      ctx.beginPath()
+      ctx.rect(0,0,w,h)
+      ctx.rect(dim.x,dim.y,dim.width,dim.height)
+      ctx.fillStyle='rgba(0,0,0,.48)';ctx.fill('evenodd')
+      ctx.strokeStyle='#8993a6';ctx.lineWidth=1.5
+      ctx.strokeRect(dim.x,dim.y,dim.width,dim.height)
+    }
     canvas.parentElement.querySelector('#scale').textContent=+(view[0]*100).toFixed(1)+'%'
     if(ui.guide||!selected) return
     if(ui.mode==='joints') {
       for(const points of Object.values(selected.parts)) for(const p of /** @type {any[]} */(points)) {
-        if(p.present&&!p.visible) {
+        if(p.present&&(!p.visible||p.occluded)) {
           const {x,y}=transform(view,p)
           circle(x,y,4,'#aaa','#ffffff22')
         }
@@ -241,7 +271,7 @@ export function stage(canvas,ui,session,state,person) {
       }
     }
   }
-  return {render,fit,focusPart,getView,setView,resize,frame,jointFrame,matrix,zoomBy}
+  return {render,update,fit,focusPart,getView,setView,resize,frame,jointFrame,matrix,zoomBy}
 }
 
 export const bodyHandles={1:'torso',2:'rightArm',3:'rightForearm',5:'leftArm',6:'leftForearm',

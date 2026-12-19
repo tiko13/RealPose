@@ -1,6 +1,6 @@
 import {neutral} from '../defaults/expressions.js'
 import {readPoints} from '../adapters/index.js'
-import {bodyPresets,presetFromPerson} from '../session/index.js'
+import {bodyPresets,presetFromPerson,saveProject,loadProject,createSession} from '../session/index.js'
 import {gesturePresets,resetGesture} from '../gesture/index.js'
 import {expressionPresets} from '../expression/index.js'
 import {drawPose,drawFaceLines} from '../canvas/index.js'
@@ -32,7 +32,7 @@ function drawPreview(canvas,person) {
     ctx.fillStyle='#c7c9cf'
     ctx.font='500 22px system-ui'
     ctx.fillText(title,x+18,y+32)
-    const points=(layer?parts[layer]:Object.values(parts).flat()).filter(p=>p.present&&p.visible)
+    const points=(layer?parts[layer]:Object.values(parts).flat()).filter(p=>p.present&&p.visible&&!p.occluded)
     if(!points.length) return
     const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
     const l=Math.min(...xs),t=Math.min(...ys),r=Math.max(...xs),b=Math.max(...ys)
@@ -68,13 +68,16 @@ function addOption(select,value,label,group='') {
   return option
 }
 
-export function presetDialog({session,ui,form,submit,show,error,select,refresh,report,signal,extractPose,photoDetails,presetFiles,localPresets}) {
+export function presetDialog({session,ui,form,submit,show,error,select,refresh,report,signal,extractPose,photoDetails,presetFiles,localPresets,provider}) {
+  const request=provider||library
+  if(provider) {localPresets=true;presetFiles=true}
   const opened=[]
   return ()=>{
     const id=ui.id,doc=session.document
     const q=s=>form.querySelector(s)
     const target=doc.people.findIndex(p=>p.id===id)
     const sources=[],saved=[]
+    let writing=false
     const fields='<div id="mixer"><canvas width="532" height="650" aria-label="Preset preview"></canvas>'+
       '<div class="stack">'+
       (extractPose?'<div class="row">'+(photoDetails?'<div class="fill">'+dropdown('photoMode','Detect in photo',
@@ -88,14 +91,20 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
       '<small id="libraryInfo" role="status" hidden></small>'+
       '<details id="saveMix"'+(presetFiles?'':' hidden')+'><summary>Save a reusable preset</summary><div class="stack">'+
       '<p>Choose what to save. Keep current uses the selected person’s own landmarks or controls.</p>'+
+      (provider?check('complete','Complete editable pose'):'')+
       '<div class="fields">'+keys.map(k=>check('save-'+k,labels[k])).join('')+'</div>'+
       '<div class="row"><input class="fill" id="presetName" maxlength="60" placeholder="Preset name" aria-label="Preset name">'+
-      button('savePreset',localPresets?'Save preset':'Save JSON','save')+'</div><small id="storageInfo"></small></div></details>'
+      button('savePreset',localPresets?'Save preset':'Save JSON','save')+'</div>'+
+      (provider?dropdown('manage','Manage personal presets',[],'')+
+        '<div class="row" style="flex-wrap:wrap">'+button('updatePreset','Update','save')+button('renamePreset','Rename','move')+
+        button('copyPreset','Duplicate','copy')+button('exportPreset','Export','export')+'</div>':'')+
+      '<small id="storageInfo"></small></div></details>'
     const valid=show('Presets · Person '+(target+1),fields,'Apply to person',()=>{
       const mix=selection()
-      const result=session.applyPreset(id,mix)
+      const exact=source()?.project
+      const result=exact?session.applyPerson(id,loadProject(exact).session):session.applyPreset(id,mix)
       if(result.ok) {
-        const part=mix.body||Object.keys(mix).length>1?'body':mix.expression?'head':Object.keys(mix)[0]
+        const part=exact||mix.body||Object.keys(mix).length>1?'body':mix.expression?'head':Object.keys(mix)[0]
         if(mix.expression) {
           const e=session.state(id,'head').expression
           if(['brow','blink','inner','smile'].some(k=>e[k+'Left']!==e[k+'Right'])) ui.link=false
@@ -108,7 +117,7 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
     })
     const els=form.elements,info=q('#mixInfo'),remove=q('#removePreset')
     const save=q('#savePreset'),status=q('#libraryInfo')
-    q('#storageInfo').textContent=localPresets?'Saves a JSON file in local/presets/.':'Downloads a JSON file. Use Open preset file to load it again.'
+    q('#storageInfo').textContent=provider?'For a complete pose, save the current person or preview. Update replaces the selected preset with the checked parts. To edit, apply a preset, adjust the person, then reopen Presets and update. Rename and Duplicate use the name above.':localPresets?'Saves a JSON file in local/presets/.':'Downloads a JSON file. Use Open preset file to load it again.'
     const current=()=>doc.people[target]
     const captured=session.capturePreset(id)
     const selection=()=>{
@@ -127,7 +136,21 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
     function preview() {
       error('')
       const mix=selection(),has=Object.keys(mix).length>0
-      const result=has?session.previewPreset(id,mix):null
+      let result=has?session.previewPreset(id,mix):null
+      const exact=source()?.project
+      if(exact) {
+        try {
+          const loaded=loadProject(exact)
+          const isolated=session.isolate(id)
+          result=isolated.applyPerson(id,loaded.session)
+          if(result.ok) result={ok:true,document:{people:{[target]:isolated.document.people[0]}},warnings:loaded.warnings}
+        } catch {result={ok:false,code:'INVALID_PROJECT'}}
+      }
+      if(provider) {
+        els.complete.checked=!!exact
+        els.complete.onchange=()=>{q('#saveMix .fields').hidden=els.complete.checked}
+        els.complete.onchange()
+      }
       for(const key of keys) {
         const box=els['save-'+key]
         box.disabled=!mix[key]&&!captured[key]
@@ -138,17 +161,20 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
       remove.title='Delete saved preset'
       drawPreview(q('#mixer canvas'),result?.document?.people[target]??current())
       if(result&&!result.ok) error(result.code==='OUT_OF_BOUNDS'?'The selection extends outside the canvas. Move or scale the person first.':result.code.replaceAll('_',' '))
-      info.textContent=result?.warnings?.join(' ')||(mix.body?'The figure will fit the canvas. The head and hands follow the body.':
+      info.textContent=result?.warnings?.join(' ')||(exact?'Complete pose replaces the selected person including editable controls.':null)||(mix.body?'The figure will fit the canvas. The head and hands follow the body.':
         'Choose one or more parts. Keep current leaves that part unchanged.')
     }
     function source() {return els.source.value?sources[+els.source.value.slice(1)]:null}
     function useAll(value) {
       els.source.value=value
+      if(provider&&source()?.saved) {els.manage.value=source().saved.id;els.manage.onchange()}
       for(const key of keys) els[key].value=source()?.preset[key]?value:''
       preview()
     }
     function addSource(item,group) {
-      if(!keys.some(k=>item.preset[k])) return ''
+      if(item.project) item={...item,preset:{},name:item.name+' · Complete'}
+      if(!item.project&&!keys.some(k=>item.preset[k])) return ''
+      if(provider&&item.saved) addOption(els.manage,item.saved.id,item.name)
       const value='s'+sources.length
       sources.push(item)
       addOption(els.source,value,item.name,group)
@@ -173,9 +199,26 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
       els[key].onchange=()=>{els.source.value='';preview()}
     }
     for(const s of opened) addSource(s,'Files')
+    if(provider) {
+      addOption(els.manage,'','Choose a preset to manage…')
+      els.manage.onchange=()=>{
+        const selected=saved.find(item=>item.id===els.manage.value)
+        q('#presetName').value=selected?.name||''
+        if(selected) {
+          els.complete.checked=!!selected.project
+          q('#saveMix .fields').hidden=els.complete.checked
+          for(const key of keys) {
+            const box=els['save-'+key]
+            box.checked=!box.disabled&&!!selected.preset?.[key]
+          }
+        }
+        for(const key of ['update','rename','copy','export']) q('#'+key+'Preset').disabled=!selected
+      }
+      els.manage.onchange()
+    }
     if(localPresets) {
       save.disabled=true
-      library().then(({entries,skipped})=>{
+      request('GET').then(({entries,skipped})=>{
         if(!valid()) return
         for(const s of entries) {
           saved.push(s)
@@ -187,7 +230,7 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
         }
       }).catch(()=>{
         status.hidden=false
-        status.textContent='Could not load local/presets/. Check the server and reopen Presets.'
+        status.textContent=provider?'Could not load personal presets. Reopen Presets to retry.':'Could not load local/presets/. Check the server and reopen Presets.'
       }).finally(()=>{save.disabled=false})
     }
     doc.people.forEach((p,i)=>{
@@ -196,22 +239,27 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
     els.source.onchange=()=>useAll(els.source.value)
     preview()
     remove.onclick=async()=>{
+      if(writing) return
       if(remove.title!=='Confirm deletion') {
         remove.title='Confirm deletion'
-        info.textContent='Click again to delete '+source().saved.file+' from disk.'
+        info.textContent='Click again to delete '+(source().saved.file||source().saved.name)+'.'
         return
       }
       const value=els.source.value,entry=source().saved
-      remove.disabled=true
+      writing=remove.disabled=true
       try {
-        await library('DELETE',{id:entry.id})
+        await request('DELETE',{id:entry.id,...(provider?{revision:entry.revision}:{})})
         if(!valid()) return
       } catch(ex) {if(remove.isConnected) error(ex.message);return}
-      finally {remove.disabled=false}
+      finally {writing=remove.disabled=false}
       saved.splice(saved.indexOf(entry),1)
       useAll('')
       for(const option of form.querySelectorAll('option')) {
         if(option.value===value||option.dataset.source===value) option.remove()
+      }
+      if(provider) {
+        Array.from(els.manage.options).find(o=>o.value===entry.id)?.remove()
+        els.manage.onchange()
       }
       info.textContent='Preset deleted.'
     }
@@ -223,8 +271,14 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
       picker.value=''
       if(!file) return
       try {
-        if(file.size>presetFileLimit) throw Error('Preset file too large.')
-        const entry=readPresetFile(JSON.parse(await file.text()))
+        if(file.size>(provider?524288:presetFileLimit)) throw Error('Preset file too large.')
+        const raw=JSON.parse(await file.text())
+        let entry
+        if(provider&&raw.project&&raw.version===1&&typeof raw.name==='string') {
+          const loaded=loadProject(raw.project)
+          if(loaded.warnings.length||loaded.session.document.people.length!==1) throw Error('Invalid pose')
+          entry={version:1,name:raw.name,project:saveProject(loaded.session.isolate(loaded.session.document.people[0].id))}
+        } else entry=readPresetFile(raw)
         if(!valid()) return
         opened.push(entry)
         useAll(addSource(entry,'Files'))
@@ -232,24 +286,57 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
       } catch {if(picker.isConnected) error('Could not open this preset. Choose a valid preset JSON file.')}
     }
     input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();q('#savePreset').click()}}
-    save.onclick=async()=>{
+    if(provider) {
+      const selected=()=>saved.find(item=>item.id===els.manage.value)
+      const content=item=>item.project?{project:item.project}:{preset:item.preset}
+      q('#exportPreset').onclick=()=>{
+        const item=selected()
+        if(!item) return
+        const data={version:1,name:item.name,...content(item)}
+        download(new Blob([JSON.stringify(data)+'\n'],{type:'application/json'}),presetFilename(item.name))
+      }
+      for(const op of ['update','rename','copy']) q('#'+op+'Preset').onclick=()=>store(op,selected())
+    }
+    save.onclick=()=>store('create',null)
+    async function store(op,previous) {
+      if(writing) return
       try {
         if(!valid()) return
         const name=input.value.trim(),mix=selection()
         if(!name) return error('Enter a preset name.')
-        if(saved.some(s=>s.name===name)) return error('That name is already in use.')
+        const editing=op==='update'||op==='rename'
+        if(saved.some(s=>s.name===name&&(!editing||s!==previous))) return error('That name is already in use.')
         const preset={}
         for(const key of keys) if(els['save-'+key].checked) preset[key]=mix[key]??captured[key]
-        if(!Object.keys(preset).length) return error('Choose a pose, expression or gesture first.')
-        const data=readPresetFile({version:1,name,preset:structuredClone(preset)})
+        let data
+        if(op==='rename'||op==='copy') data={version:1,name,...(previous.project?{project:previous.project}:{preset:previous.preset})}
+        else if(provider&&els.complete.checked) {
+          const local=session.isolate(id)
+          if(Object.keys(mix).length) {
+            const result=local.applyPreset(id,mix)
+            if(!result.ok) return error(result.code.replaceAll('_',' '))
+          }
+          const project=op==='create'&&source()?.project||saveProject(local)
+          data={version:1,name,project}
+        } else {
+          if(!Object.keys(preset).length) return error('Choose a pose, expression or gesture first.')
+          data=readPresetFile({version:1,name,preset:structuredClone(preset)})
+        }
         let value,message
         if(localPresets) {
-          save.disabled=true
-          const entry=await library('POST',data)
+          writing=save.disabled=true
+          const entry=editing?await request('PUT',{...data,id:previous.id,revision:previous.revision}):await request('POST',data)
           if(!valid()) return
+          if(editing) {
+            saved.splice(saved.indexOf(previous),1)
+            const token='s'+sources.findIndex(s=>s.saved===previous)
+            for(const option of form.querySelectorAll('option')) {
+              if(option.value===token||option.dataset.source===token||option.value===previous.id) option.remove()
+            }
+          }
           saved.push(entry)
           value=addSource({...entry,saved:entry},'Saved')
-          message='Saved local/presets/'+entry.file
+          message=provider?'Saved '+entry.name:'Saved local/presets/'+entry.file
         } else {
           const file=presetFilename(name)
           download(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}),file)
@@ -258,13 +345,13 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
           message='Download requested for '+file
         }
         // Saving a subset must not discard the rest of a pending combination.
-        if(keys.every(key=>preset[key]===mix[key])) useAll(value)
+        if(editing||op==='copy'||'project' in data||keys.every(key=>preset[key]===mix[key])) useAll(value)
         else error('')
         q('#saveMix').open=false
-        input.value=''
+        if(!provider) input.value=''
         info.textContent=message
       } catch(ex) {if(save.isConnected) error(ex.message)}
-      finally {save.disabled=false}
+      finally {writing=save.disabled=false}
     }
     if(!extractPose) return
     const pick=q('#photoButton'),file=q('#photoFile')
@@ -283,8 +370,19 @@ export function presetDialog({session,ui,form,submit,show,error,select,refresh,r
         const points=await extractPose(image,doc,signal,mode)
         if(!valid()) return
         if(!points) throw Error('No '+(mode==='hands'?'hands':mode??'person')+' detected. Try a clearer photo.')
-        const person=readPoints(points,{width:doc.width,height:doc.height,coordinates:'pixels'}).people[0]
+        const raw=readPoints(points,{width:doc.width,height:doc.height,coordinates:'pixels'})
+        const detected=createSession(raw,{inferFaces:!!points.face})
+        const person=detected.document.people[0],head=detected.state(person.id,'head')
         const preset=presetFromPerson(person)
+        // A profile's eye centers can coincide. Transfer its expression
+        // from a face-on projection without rotating the body preset.
+        if(head.rig&&'detected' in head.rig&&head.rig.detected) {
+          const {yaw,pitch,roll}=head.rig.baseline
+          if(detected.edit(person.id,'head',{angles:{yaw:-yaw,pitch:-pitch,roll:-roll}}).ok) {
+            const {expression}=presetFromPerson(detected.document.people[0])
+            if(expression) preset.expression=expression
+          }
+        }
         const value=addSource({name:photo.name+(mode&&mode!=='person'?' · '+mode:''),preset},'Photos')
         if(!value) throw Error('No usable torso, face or complete hand was detected.')
         if(!Object.keys(selection()).length) useAll(value)

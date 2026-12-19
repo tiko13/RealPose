@@ -98,6 +98,7 @@
           "minItems": 0,
           "maxItems": 256
         },
+        "occluded": {"type":"array","items":{"$ref":"#/$defs/hidden"}},
         "options": {
           "type": "array",
           "items": {
@@ -532,6 +533,7 @@
         "hidden": {
           "$ref": "#/$defs/hidden"
         },
+        "occluded": {"$ref":"#/$defs/hidden"},
         "head": {
           "$ref": "#/$defs/state"
         },

@@ -85,15 +85,18 @@ test('One-degree sweep · combined rotations, contours, presets, mirror, monoton
   }
 })
 
-test('Regression · narrow temples crossing the far eye are rejected atomically',()=>{
+test('Regression · a profile hides the far temple and keeps the visible eye',()=>{
   const model=structuredClone(headTemplate)
   model.face[0][0]=-.96
   model.face[1][0]=-.95
   const {rig}=fitHead(fixture({},model),'p')
   const angles={...zero,yaw:-30,pitch:4}
-  const rejected=projectHead(rig,angles,bounds)
-  assert.equal(rejected.code,'FEATURE_CROSSING')
-  assert.equal(rejected.patch,undefined)
+  const result=projectHead(rig,angles,bounds)
+  assert.ok(result.ok)
+  assert.deepEqual(result.warnings,[])
+  const face=result.patch.filter(p=>p.ref.part==='face')
+  assert.ok(face[0].occluded&&face[1].occluded)
+  assert.ok(!face[36].occluded&&!face[39].occluded)
   assert.ok(projectHead(rig,angles,bounds,{},{contour:true}).ok)
   assert.ok(projectHead(rig,{...angles,yaw:-25},bounds).ok)
 })

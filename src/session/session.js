@@ -1,12 +1,12 @@
 import {owner,rigParts,validRef,wristIndices} from '../topology/index.js'
 import {applyPatch,withPerson,dimension,diagnostic,readPoints} from '../adapters/index.js'
 import {validatePatch} from '../core/index.js'
-import {createFace} from '../head/index.js'
+import {createFace,currentHeadFrame} from '../head/index.js'
 import {createHand,repairHand} from '../hand/index.js'
 import {rotateJoint} from './joints.js'
 import {poseBody} from './body.js'
 import {composePreset,presetFromPerson} from './presets.js'
-import {model,modelsFor,initial,setState,evaluate,parameters,movePoint,carry,lookup,insertPoints,allPoints,
+import {model,importPerson,initial,setState,evaluate,parameters,reachPoint,movePoint,carry,sizePerson,lookup,insertPoints,allPoints,
   success,fail,freeze,same} from './model.js'
 
 /** @typedef {import('./model.js').Frame} Frame
@@ -16,7 +16,7 @@ import {model,modelsFor,initial,setState,evaluate,parameters,movePoint,carry,loo
  * @typedef {import('./model.js').Calibration} Calibration
  * @typedef {import('../adapters/index.js').Document} Document
  * @typedef {import('../core/index.js').Ref} Ref
- * @typedef {{historyLimit?:number,frontal?:boolean,mirror?:boolean,
+ * @typedef {{historyLimit?:number,frontal?:boolean,mirror?:boolean,inferFaces?:boolean,
  * onCommit?:(event:{before:Frame,after:Frame,revision:number})=>void}} SessionOptions
  */
 function failure(e) {
@@ -26,7 +26,14 @@ function failure(e) {
 function rebase(frame,id,part,options={}) {
   if(!part) return frame
   const config={}
-  if(part!=='head') {
+  if(part==='head') {
+    const {rig,angles,axes,options:previous}=frame.models[id].head
+    if(rig&&axes.length===3&&(rig.detected||angles.yaw||angles.pitch||rig.inherited)) {
+      const {parts}=lookup(frame.doc,id)
+      const inferred=(previous.inferred??[]).filter(({part,index})=>parts[part][index]?.present)
+      Object.assign(config,currentHeadFrame(rig,angles),{confirmed:true,inferred})
+    }
+  } else {
     const previous=frame.models[id][part].options
     for (const key of ['facing','bendDirection','curlCurve','jointLimits'])
       if(previous[key]!==undefined) config[key]=previous[key]
@@ -57,13 +64,13 @@ export class Session {
   #limit
   #onCommit
   /** @param {Document} doc @param {SessionOptions} [options] */
-  constructor(doc,options={}) {
+  constructor(doc,options={},originalHeads=[]) {
     const {historyLimit=100,onCommit,frontal,mirror}=options
     if(!Number.isSafeInteger(historyLimit)||historyLimit<0) throw diagnostic('INVALID_HISTORY_LIMIT')
     this.#limit=onCommit?0:historyLimit
     this.#onCommit=onCommit
     const config={...(frontal===undefined?{}:{frontal}),...(mirror===undefined?{}:{mirror})}
-    this.#original=this.#current=initial(structuredClone(doc),config)
+    this.#original=this.#current=initial(structuredClone(doc),config,options.inferFaces===true,originalHeads)
     for (const {id} of doc.people) this.#usedIds.add(id)
   }
   get document(){return (this.#tx?.draft??this.#current).doc}
@@ -102,6 +109,32 @@ export class Session {
     this.#original=other.original()
     this.#usedIds=new Set(other.#usedIds)
     return this.restore(other.snapshot())
+  }
+  /** Extract only this person's current state. Exclude input metadata,
+   * other people, and the original drawing from reusable presets.
+   * @param {string} id */
+  isolate(id) {
+    const {doc,models}=this.#current
+    const person={...lookup(doc,id),source:{}}
+    const isolated={...doc,source:{},people:[person]}
+    const session=new Session(isolated)
+    session.restore({doc:isolated,models:{[id]:models[id]}})
+    return session
+  }
+  /** Replace one person, preserving rig controls, target identity and history.
+   * @param {string} id @param {Session} source */
+  applyPerson(id,source) {
+    return this.#change(frame=>{
+      const {doc,models}=source.snapshot()
+      if(doc.people.length!==1||source.active) throw diagnostic('EXPECTED_SINGLE_PERSON')
+      const target=lookup(frame.doc,id),person=doc.people[0]
+      const w=frame.doc.width,h=frame.doc.height,k=Math.min(w/doc.width,h/doc.height)
+      const next={doc:withPerson(frame.doc,id,{...target,parts:person.parts}),
+        models:{...frame.models,[id]:models[person.id]}}
+      // A complete preset can already contain off-canvas joints. Preserve them
+      // when fitting to a different resolution, just as a same-size restore does.
+      return carry(next,id,[k,0,0,k,(w-doc.width*k)/2,(h-doc.height*k)/2],'person',true)
+    })
   }
   #accept(frame) {
     if(frame===this.#current) return
@@ -143,12 +176,28 @@ export class Session {
     const base=this.#current
     let warnings=[]
     try {
-      if(changes?.rotate) {
+      if(changes?.size) {
+        if(part!=='body'||(tx.mode&&tx.mode!=='size')||Object.keys(changes).some(k=>k!=='size'&&k!=='allowOutside')) return fail('INVALID_CONTROL')
+        tx.draft=freeze(sizePerson(base,id,changes.size.percent,changes.allowOutside))
+        tx.mode='size'
+      } else if(tx.mode==='size') return fail('INVALID_CONTROL')
+      else if(changes?.rotate) {
         if(part!=='person'||(tx.mode&&tx.mode!=='rotate')||Object.keys(changes).length!==1) return fail('INVALID_CONTROL')
         const {draft,rebase}=rotateJoint(base,id,changes.rotate)
         tx.draft=freeze(draft)
         tx.rebase=rebase
         tx.mode='rotate'
+      } else if(changes?.translate) {
+        if(part!=='person'||(tx.mode&&tx.mode!=='translate')||Object.keys(changes).length!==1) return fail('INVALID_CONTROL')
+        const {dx,dy,layer,allowOutside}=changes.translate
+        tx.draft=freeze(carry(base,id,[1,0,0,1,dx,dy],layer,allowOutside))
+        tx.mode='translate'
+      } else if(changes?.reach) {
+        if(part!=='person'||(tx.mode&&tx.mode!=='reach')||Object.keys(changes).length!==1) return fail('INVALID_CONTROL')
+        const draft=reachPoint(base,id,changes.reach)
+        tx.draft=freeze(draft)
+        tx.rebase=draft===base?null:'body'
+        tx.mode='reach'
       } else if(changes?.move) {
         if((tx.mode&&tx.mode!=='move')||Object.keys(changes).length!==1) return fail('INVALID_CONTROL')
         const draft=movePoint(base,id,changes.move)
@@ -165,9 +214,10 @@ export class Session {
         if(['angles','segments','expression','gesture','contour'].every(k=>same(original[k],value[k]))) tx.draft=base
         else if(part==='body') tx.draft=freeze(poseBody(base,id,value,changes.allowOutside))
         else {
-          const result=evaluate(value,base.doc)
+          const allowOutside=part==='head'&&!!value.rig.detected
+          const result=evaluate(value,base.doc,allowOutside)
           if(!result.ok) return result
-          const doc=applyPatch(base.doc,id,result.patch)
+          const doc=applyPatch(base.doc,id,result.patch,allowOutside)
           tx.draft=freeze(setState({...base,doc},id,part,value))
           warnings=result.warnings
         }
@@ -248,15 +298,15 @@ export class Session {
     })
   }
   /** @param {string} id @param {readonly number[]} matrix @param {string} [part] */
-  transform(id,matrix,part='person') {
+  transform(id,matrix,part='person',allowOutside=false) {
     return this.#change(frame=>{
       const reflection=Array.isArray(matrix)&&matrix.length===6&&matrix[0]===-1&&matrix[1]===0&&
         matrix[2]===0&&matrix[3]===1&&matrix[5]===0
-      if(!reflection) return carry(frame,id,matrix,part)
+      if(!reflection) return carry(frame,id,matrix,part,allowOutside)
       const prev=this.#reflections.get(frame)
       if(prev && prev.id===id && prev.part===part && prev.offset===matrix[4])
         return {doc:withPerson(frame.doc,id,prev.person),models:{...frame.models,[id]:prev.models}}
-      const next=carry(frame,id,matrix,part)
+      const next=carry(frame,id,matrix,part,allowOutside)
       if(next!==frame) this.#reflections.set(next,{id,part,offset:matrix[4],
         person:lookup(frame.doc,id),models:frame.models[id]})
       return next
@@ -284,24 +334,24 @@ export class Session {
     })
   }
   /** @param {number} x @param {number} y @param {number} width @param {number} height
-   * @param {number} [scale] @returns {Result} */
-  crop(x,y,width,height,scale=1) {
+   * @param {number} [scale] @param {boolean} [allowOutside] @returns {Result} */
+  crop(x,y,width,height,scale=1,allowOutside=false) {
     if(![x,y,scale].every(Number.isFinite)||scale<=0||!dimension(width)||!dimension(height)) return fail('INVALID_DIMENSIONS')
     return this.#change(frame=>{
       let next={...frame,doc:{...frame.doc,width,height}}
       if(!x&&!y&&scale===1&&width===frame.doc.width&&height===frame.doc.height) return frame
       for(const {id} of frame.doc.people) {
         if(!x&&!y&&scale===1) {
-          const bad=validatePatch(allPoints(lookup(frame.doc,id)),next.doc)
+          const bad=validatePatch(allPoints(lookup(frame.doc,id)),next.doc,allowOutside)
           if(bad) throw bad
         }
-        next=carry(next,id,[scale,0,0,scale,-x*scale,-y*scale])
+        next=carry(next,id,[scale,0,0,scale,-x*scale,-y*scale],'person',allowOutside)
       }
       return next
     })
   }
   /** @param {string} id @param {Ref} ref @param {number} x @param {number} y */
-  move(id,ref,x,y){return this.edit(id,'person',{move:{ref,x,y}})}
+  move(id,ref,x,y,allowOutside=false){return this.edit(id,'person',{move:{ref,x,y,allowOutside}})}
   /** @param {string} id @param {Ref} ref @param {boolean} visible */
   visibility(id,ref,visible) {
     return this.#change(frame=>{
@@ -315,19 +365,19 @@ export class Session {
       return {...frame,doc}
     })
   }
-  #point(id,ref,x,y,erase) {
+  #point(id,ref,x,y,erase,allowOutside=false) {
     return this.#change(frame=>{
       const person=lookup(frame.doc,id)
       if(!validRef(ref)) throw diagnostic('INVALID_REFERENCE')
       if(!!person.parts[ref.part][ref.index]?.present!==erase) throw diagnostic(erase?'MISSING_POINT':'POINT_EXISTS')
-      const doc=insertPoints(frame.doc,id,[{ref,x,y}],erase)
+      const doc=insertPoints(frame.doc,id,[{ref,x,y}],erase,allowOutside)
       const wrist=ref.part==='body'&&Object.keys(wristIndices).find(k=>wristIndices[k]===ref.index)
       const next=rebase({...frame,doc},id,owner(ref))
       return wrist&&!person.parts[wrist][0]?.present?rebase(next,id,wrist):next
     })
   }
   /** @param {string} id @param {Ref} ref @param {number} x @param {number} y */
-  place(id,ref,x,y){return this.#point(id,ref,x,y,false)}
+  place(id,ref,x,y,allowOutside=false){return this.#point(id,ref,x,y,false,allowOutside)}
   /** @param {string} id @param {Ref} ref */
   erase(id,ref){return this.#point(id,ref,0,0,true)}
 
@@ -371,7 +421,7 @@ export class Session {
     const {replace,...config}=options
     return this.#change(frame=>rebase({...frame,doc:insertPoints(frame.doc,id,result.patch)},id,part,config))
   }
-  #append(sourceId,points={}) {
+  #append(sourceId,points={},infer=false) {
     let n=1
     while(this.#usedIds.has('person-'+n)) n++
     const id='person-'+n
@@ -384,15 +434,16 @@ export class Session {
       if('id' in person.source) person.source.id=id
       if(['string','number'].includes(typeof person.source.person_id)) person.source.person_id=id
       const doc={...frame.doc,people:[...frame.doc.people,person]}
-      const models={...frame.models,[id]:sourceId===null?modelsFor(doc,id):structuredClone(frame.models[sourceId])}
+      const added=sourceId===null?importPerson(doc,id,{},infer):{doc,models:structuredClone(frame.models[sourceId])}
+      const models={...frame.models,[id]:added.models}
       this.#usedIds.add(id)
-      return {doc,models}
+      return {doc:added.doc,models}
     })
     return result.ok?{...result,id}:result
   }
   /** Append one independently fitted person from canonical pixel coordinates.
    * @param {Record<string,(number[]|null)[]>} [points] */
-  add(points={}){return this.#append(null,points)}
+  add(points={},inferFaces=false){return this.#append(null,points,inferFaces)}
   /** @param {string} id */
   duplicate(id){return this.#append(id)}
   /** @param {string} id */

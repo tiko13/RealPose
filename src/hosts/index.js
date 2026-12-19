@@ -14,7 +14,10 @@ import {allPoints,similarity} from '../session/model.js'
 export function guideBounds(doc,id,padding=0) {
   const person=doc.people.find(p=>p.id===id)
   if(!person) throw diagnostic('UNKNOWN_PERSON')
-  const points=allPoints(person).filter(({ref})=>person.parts[ref.part][ref.index].visible)
+  const points=allPoints(person).filter(({ref})=>{
+    const p=person.parts[ref.part][ref.index]
+    return p.visible&&!p.occluded
+  })
   if(!points.length) return null
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
   const left=Math.max(0,Math.min(...xs)-padding),top=Math.max(0,Math.min(...ys)-padding)
@@ -90,7 +93,7 @@ export function sceneDraft(original) {
         const {body,face,leftHand,rightHand}=doc.people[0].parts
         function encode(points) {
           return points.flatMap(p=>{
-            if(!p.present||!p.visible) return [0,0,0]
+            if(!p.present||!p.visible||p.occluded) return [0,0,0]
             const {x,y}=transform(placement,p)
             if(x<0||x>width||y<0||y>height) throw diagnostic('OUT_OF_BOUNDS')
             return [x,y,p.confidence]

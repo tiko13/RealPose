@@ -91,7 +91,7 @@ async function desktop() {
   await set('yaw',10.25)
   assert.equal((await snap(p)).angles.yaw,10.25)
   const slider=await range.boundingBox(),initialRev=(await snap(p)).rev
-  await cursor.click(slider.x+7+(slider.width-14)*(40.25/60),slider.y+11)
+  await cursor.click(slider.x+7+(slider.width-14)*(190.25/360),slider.y+11)
   assert.equal((await snap(p)).rev,initialRev)
   await press('mirror')
   assert.equal(await range.inputValue(),'-10.25')
@@ -103,7 +103,8 @@ async function desktop() {
   const track=await range.boundingBox()
   const begin=await snap(p)
   await drag([track.x+track.width/2,track.y+9],[track.x+track.width-7,track.y+9])
-  assert.equal((await snap(p)).angles.yaw,30)
+  assert.equal((await snap(p)).angles.yaw,180)
+  assert.match(await p.locator('#head-view').textContent(),/180° turn.*[1-9]\d* auto-hidden/)
   assert.equal((await snap(p)).rev,begin.rev+1)
   await press('expression');await press('preset-Smile')
   assert.equal((await snap(p)).expr.smileRight,1)

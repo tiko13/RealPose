@@ -1,4 +1,4 @@
-import {fitHead,projectHead} from '../head/index.js'
+import {fitHead,projectHead,reconstructHead} from '../head/index.js'
 import {fitHand,projectHand} from '../hand/index.js'
 import {fitBody,projectBody} from '../body/index.js'
 import {expressionControls} from '../expression/index.js'
@@ -13,7 +13,10 @@ import {applyPatch,withPerson,blank,diagnostic} from '../adapters/index.js'
  * @typedef {import('../core/index.js').Patch} Patch
  * @typedef {import('../body/index.js').Segments} Segments
  * @typedef {{angles?:Partial<Angles>,segments?:Segments,allowOutside?:boolean,expression?:import('../expression/index.js').Expression,
- * gesture?:import('../gesture/index.js').Gesture,contour?:boolean,move?:Patch,
+ * gesture?:import('../gesture/index.js').Gesture,contour?:boolean,
+ * move?:Patch & {allowOutside?:boolean},translate?:{dx:number,dy:number,layer:string,allowOutside?:boolean},
+ * size?:{percent:number},
+ * reach?:Patch & {flip?:boolean,allowOutside?:boolean},
  * rotate?:{ref:import('../core/index.js').Ref,degrees:number,allowOutside?:boolean}}} Changes
  * @typedef {(import('../head/fit.js').HeadFit|import('../hand/index.js').HandFit|import('../body/index.js').BodyFit)&{
  * segments?:Segments,bindings?:Record<string,any>,
@@ -71,12 +74,31 @@ export function model(doc,id,part,options={}) {
   return {...fit,...body,angles,expression:{...neutral},gesture:{...resetGesture},
     contour:false,options:structuredClone(options),rest:capture(lookup(doc,id).parts,part)}
 }
-export function modelsFor(doc,id,options={}) {
-  return Object.fromEntries(rigParts.map(part=>[part,model(doc,id,part,options)]))
+export function modelsFor(doc,id,options={},headOptions=options) {
+  return Object.fromEntries(rigParts.map(part=>[part,model(doc,id,part,part==='head'?headOptions:options)]))
 }
+
+// Inference is opt-in at the detector boundary. Saved rigs, hand-placed
+// points, and ordinary add/erase operations never trigger completion.
+export function importPerson(doc,id,options={},infer=false,savedHead=null) {
+  const detected=infer?reconstructHead(doc,id,options.mirror):null
+  if(detected?.patch.length) doc=insertPoints(doc,id,detected.patch,false,true,.5)
+  const models=modelsFor(doc,id,options,detected?.options??savedHead??options)
+  if(detected&&models.head.rig) {
+    const result=evaluate(models.head,doc,true)
+    if(result.ok) doc=applyPatch(doc,id,result.patch,true)
+  }
+  return {doc,models}
+}
+
 /** @returns {Frame} */
-export function initial(doc,options={}) {
-  return freeze({doc,models:Object.fromEntries(doc.people.map(({id})=>[id,modelsFor(doc,id,options)]))})
+export function initial(doc,options={},infer=false,heads=[]) {
+  const entries=doc.people.map(({id},i)=>{
+    const person=importPerson(doc,id,options,infer,heads[i]?.inferred?heads[i]:null)
+    doc=person.doc
+    return [id,person.models]
+  })
+  return freeze({doc,models:Object.fromEntries(entries)})
 }
 export function setState(frame,id,part,value) {
   const models={...frame.models[id],[part]:value}
@@ -129,6 +151,31 @@ export function allPoints(person,part='person') {
   return patch
 }
 
+// Express size relative to the frame, independent of calibration or view zoom.
+export function personSize(doc,person) {
+  const points=allPoints(person)
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
+  const left=Math.min(...xs),top=Math.min(...ys)
+  const width=Math.max(...xs)-left,height=Math.max(...ys)-top
+  const percent=100*Math.max(0,width/doc.width,height/doc.height)
+  return {percent,left,top,width,height}
+}
+
+export function sizePerson(frame,id,percent,allowOutside=false) {
+  if(!Number.isFinite(percent)||percent<=0||typeof allowOutside!=='boolean') throw diagnostic('INVALID_CONTROL')
+  const {doc}=frame,b=personSize(doc,lookup(doc,id))
+  if(!b.percent) throw diagnostic('UNAVAILABLE')
+  if(percent===b.percent) return frame
+  if(!allowOutside&&percent>100) throw diagnostic('OUT_OF_BOUNDS')
+  const k=percent/b.percent
+  // Scale about the figure's center. Move only as far as needed to keep it inside.
+  function offset(start,length,limit) {
+    const next=start+(1-k)*length/2
+    return (allowOutside?next:Math.max(0,Math.min(limit-length*k,next)))-k*start
+  }
+  return carry(frame,id,[k,0,0,k,offset(b.left,b.width,doc.width),offset(b.top,b.height,doc.height)],'person',allowOutside)
+}
+
 /** Transform the parent exactly once. Re-evaluate the rig from rest instead of
  * accumulating roundoff across repeated mirror or crop operations. */
 export function carry(frame,id,m,part='person',allowOutside=false,fixed=null) {
@@ -172,29 +219,53 @@ export function carry(frame,id,m,part='person',allowOutside=false,fixed=null) {
   return doc===next.doc?next:{...next,doc}
 }
 
-export function insertPoints(doc,id,patch,erase=false,allowOutside=false) {
+export function insertPoints(doc,id,patch,erase=false,allowOutside=false,confidence=1) {
   const person=lookup(doc,id),next={...person.parts}
   const bad=erase?null:validatePatch(patch,doc,allowOutside)
   if (bad) throw bad
-  for(const {ref,x,y} of patch) {
+  for(const {ref,x,y,occluded} of patch) {
     if(!validRef(ref)) throw diagnostic('INVALID_REFERENCE')
     const {part,index}=ref
     if(next[part]===person.parts[part]) next[part]=next[part].slice()
     const points=next[part], old=points[index]
     const size=part==='face'&&index<68?68:capacities[part]
     while(points.length<size) points.push(blank())
-    points[index]=erase?blank():{x,y,present:true,confidence:old?.confidence||1,visible:old?.visible??true}
+    points[index]=erase?blank():{x,y,present:true,confidence:old?.confidence||confidence,visible:old?.visible??true,...(occluded?{occluded:true}:{})}
   }
   return withPerson(doc,id,{...person,parts:next})
 }
 
-export function movePoint(frame,id,{ref,x,y}) {
+/** Two-bone inverse kinematics. Both moves are evaluated from the same
+ * preview baseline. Moving the wrist also carries the calibrated hand. */
+export function reachPoint(frame,id,{ref,x,y,flip=false,allowOutside=false}) {
+  const end=ref?.index
+  if(ref?.part!=='body'||![4,7,10,13].includes(end)||![x,y].every(Number.isFinite))
+    throw diagnostic('INVALID_REFERENCE')
+  const [a,b,c]=lookup(frame.doc,id).parts.body.slice(end-2,end+1)
+  if(![a,b,c].every(p=>p?.present&&p.visible)) throw diagnostic('MISSING_LIMB')
+  const l=Math.hypot(b.x-a.x,b.y-a.y),r=Math.hypot(c.x-b.x,c.y-b.y)
+  if(Math.min(l,r)<1e-6) throw diagnostic('MISSING_LIMB')
+  if(!flip&&x===c.x&&y===c.y) return frame
+  const distance=Math.hypot(x-a.x,y-a.y)
+  const angle=distance>1e-6?Math.atan2(y-a.y,x-a.x):Math.atan2(c.y-a.y,c.x-a.x)
+  const ux=Math.cos(angle),uy=Math.sin(angle)
+  const d=Math.min(l+r,Math.max(Math.abs(l-r),distance,1e-6))
+  const along=(l*l-r*r+d*d)/(2*d)
+  const cross=(c.x-a.x)*(b.y-a.y)-(c.y-a.y)*(b.x-a.x)
+  const bend=Math.abs(cross)>1e-6?Math.sign(cross):(end===4||end===10?1:-1)
+  const across=Math.sqrt(Math.max(0,l*l-along*along))*bend*(flip?-1:1)
+  const next=movePoint(frame,id,{ref:{part:'body',index:end-1},allowOutside,
+    x:a.x+along*ux-across*uy,y:a.y+along*uy+across*ux})
+  return movePoint(next,id,{ref,allowOutside,x:a.x+d*ux,y:a.y+d*uy})
+}
+
+export function movePoint(frame,id,{ref,x,y,allowOutside=false}) {
   if(!validRef(ref)) throw diagnostic('INVALID_REFERENCE')
   const point=lookup(frame.doc,id).parts[ref.part][ref.index]
   if(!point?.present) throw diagnostic('MISSING_POINT')
   if(point.x===x && point.y===y) return frame
-  const doc=applyPatch(frame.doc,id,[{ref,x,y}])
+  const doc=applyPatch(frame.doc,id,[{ref,x,y}],allowOutside)
   const part=ref.part==='body'&&Object.keys(wristIndices).find(k=>wristIndices[k]===ref.index)
   const next={...frame,doc}
-  return part?carry(next,id,translate(x-point.x,y-point.y),part):next
+  return part?carry(next,id,translate(x-point.x,y-point.y),part,allowOutside):next
 }

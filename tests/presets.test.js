@@ -136,3 +136,42 @@ test('close-up detections map without requiring a body or adding another person'
   assert.equal(face.face.length,70)
   assert.ok(face.body.every(v=>v===null))
 })
+
+test('complete preset isolates the selected rig and replaces only the destination person',()=>{
+  const s=fresh()
+  ok(s.duplicate(id))
+  ok(s.edit(id,'body',{angles:{yaw:15}}))
+  const project=saveProject(s.isolate(id))
+  assert.equal(project.currentPose.people.length,1)
+  assert.equal(project.originalPose.people.length,1)
+  const {session,warnings}=loadProject(project)
+  assert.deepEqual(warnings,[])
+  const dest=fresh()
+  ok(dest.duplicate(id))
+  const before=dest.document
+  ok(dest.applyPerson('person-2',session))
+  assert.equal(dest.state('person-2','body').angles.yaw,15)
+  assert.deepEqual(dest.document.people[0],before.people[0])
+  reopen(dest)
+  ok(dest.undo())
+  assert.deepEqual(dest.document,before)
+})
+
+test('limb preview holds bone lengths, carries fingers and is one undo step',()=>{
+  const s=fresh(),before=s.document
+  const bones=()=>[3,4].map(i=>{
+    const a=parts(s).body[i-1],b=parts(s).body[i]
+    return Math.hypot(a.x-b.x,a.y-b.y)
+  })
+  const a=bones(),wrist=parts(s).body[4],tip=parts(s).rightHand[8]
+  ok(s.begin(id,'person'))
+  const reach={ref:{part:'body',index:4},x:wrist.x+8,y:wrist.y-10}
+  ok(s.preview({reach}))
+  ok(s.preview({reach:{...reach,x:wrist.x+12}}))
+  ok(s.commit())
+  bones().forEach((value,i)=>assert.ok(Math.abs(value-a[i])<1e-6))
+  assert.ok(Math.abs(parts(s).rightHand[8].x-tip.x-parts(s).body[4].x+wrist.x)<1e-6)
+  reopen(s)
+  ok(s.undo())
+  assert.deepEqual(s.document,before)
+})

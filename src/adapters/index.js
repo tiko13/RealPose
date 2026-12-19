@@ -140,14 +140,17 @@ export function applyPatch(doc,id,patch,allowOutside=false) {
   if(bad) throw Object.assign(diagnostic(bad.code),{refs:bad.refs})
   const touched=new Set(),next={...person.parts}
   let changed=false
-  for(const {ref,x,y} of patch) {
+  for(const {ref,x,y,occluded} of patch) {
     if(!validRef(ref)) throw diagnostic('INVALID_REFERENCE')
     const {part,index}=ref, p=person.parts[part][index],key=part+index
     if(!p?.present||touched.has(key)) throw diagnostic(touched.has(key)?'DUPLICATE_REFERENCE':'MISSING_POINT')
     touched.add(key)
-    if(p.x===x&&p.y===y) continue
+    if(p.x===x&&p.y===y&&(occluded===undefined||!!p.occluded===occluded)) continue
     if(next[part]===person.parts[part]) next[part]=next[part].slice()
-    next[part][index]={...p,x,y}
+    const point={...p,x,y}
+    if(occluded===true) point.occluded=true
+    else if(occluded===false) delete point.occluded
+    next[part][index]=point
     changed=true
   }
   return changed?withPerson(doc,id,{...person,parts:next}):doc

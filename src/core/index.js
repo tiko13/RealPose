@@ -2,12 +2,12 @@
  * @typedef {{x:number,y:number}} XY
  * @typedef {{width:number,height:number}} Bounds
  * @typedef {{part:string,index:number}} Ref
- * @typedef {XY & {ref:Ref}} Patch
+ * @typedef {XY & {ref:Ref,occluded?:boolean}} Patch
  * @typedef {{ok:false,code:string,refs:Ref[]}} Failure
  * @typedef {{ok:true,patch:Patch[],angles:Angles,warnings:string[]} | Failure} Preview
- * @typedef {XY & {confidence:number,present:boolean,visible:boolean}} Landmark
+ * @typedef {XY & {confidence:number,present:boolean,visible:boolean,occluded?:boolean}} Landmark
  * @typedef {Bounds & {topology:string, people:{id:string,parts:{body:Landmark[],face:Landmark[],leftHand:Landmark[],rightHand:Landmark[]}}[]}} PoseDocument
- * @typedef {{frontal?:boolean, mirror?:boolean, pivot?:XY, scale?:number, baseline?:Angles, confirmed?:boolean, facing?:'palm'|'back', bendDirection?:1|-1, robust?:boolean, minConfidence?:number, orientation?:number}} FitOptions
+ * @typedef {{inferred?:Ref[], frontal?:boolean, mirror?:boolean, pivot?:XY, scale?:number, baseline?:Angles, confirmed?:boolean, facing?:'palm'|'back', bendDirection?:1|-1, robust?:boolean, minConfidence?:number, orientation?:number}} FitOptions
  */
 
 export { searchFit } from './fit.js'

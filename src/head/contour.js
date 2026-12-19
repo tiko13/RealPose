@@ -1,7 +1,7 @@
 /** Optional silhouette correction in the unrolled camera frame. */
 export function contourOffset(x,index,yaw) {
   const rad=yaw*Math.PI/180
-  const c=Math.cos(rad)
+  const c=Math.abs(Math.cos(rad))
   return x*(Math.abs(index-8)/8)*(Math.hypot(c,.85*Math.sin(rad))-c)
 }
 
@@ -34,31 +34,21 @@ function crosses(a,b,c,d,eps) {
   return u*v<0 && Math.min(Math.abs(u),Math.abs(v))>eps
 }
 
-/** Report only new intersections relative to the captured input. */
-export function crossingRefs(before,after,scale,unitScale) {
+// At an intersection, interpolate depth on both segments. Omit the
+// nearest endpoint of the farther edge, keeping all 3D points editable.
+export function resolveOverlaps(before,after,depth,scale,unitScale) {
   const epsilon=1e-10*scale*scale
   const current=epsilon*unitScale*unitScale
-  if (after.length) for (const [i,j,k,l] of checks) {
-    if (crosses(after[i],after[j],after[k],after[l],current) &&
-        !crosses(before[i],before[j],before[k],before[l],epsilon))
-      return [i,j,k,l].map(index=>({part:'face',index}))
+  if(!after.length) return
+  for(const [i,j,k,l] of checks) {
+    const a=after[i],b=after[j],c=after[k],d=after[l]
+    if(a?.occluded||b?.occluded||c?.occluded||d?.occluded||
+       !crosses(a,b,c,d,current)||crosses(before[i],before[j],before[k],before[l],epsilon)) continue
+    const t=side(c,d,a)/(side(c,d,a)-side(c,d,b))
+    const u=side(a,b,c)/(side(a,b,c)-side(a,b,d))
+    const first=depth[i]+t*(depth[j]-depth[i])
+    const second=depth[k]+u*(depth[l]-depth[k])
+    const back=first<second?(t<.5?a:b):(u<.5?c:d)
+    back.occluded=true
   }
-  return []
-}
-
-const facePairs=[[0,16],[36,39],[39,42],[42,45],[48,54],[60,64]]
-const bodyPairs=[[16,14],[14,15],[15,17],[16,17]]
-/** Compare unrolled x order before the parent motion. A negative determinant
- * in a parent is a deliberate reflection, never a feature inversion. */
-export function orderConflict(body,face,mirror) {
-  for (const [part,points,pairs] of [['body',body,bodyPairs],['face',face,facePairs]]) {
-    for (const [a,b] of pairs) {
-      const u=points[a],v=points[b]
-      if (!u || !v) continue
-      const sign=mirror?-1:1
-      if ((v[0]-u[0])*sign>1e-8 && (v[1]-u[1])*sign < -1e-8)
-        return [{part,index:a},{part,index:b}]
-    }
-  }
-  return []
 }

@@ -21,7 +21,7 @@ function preview(canvas,patch) {
 }
 function message(error) {return (error?.message||error?.code||'Could not complete the operation').replaceAll('_',' ')}
 
-export function dialogs({root,session,state,person,ui,stage,report,select,refresh,signal,extractPose,photoDetails,presetFiles,localPresets}) {
+export function dialogs({root,session,state,person,ui,stage,report,select,refresh,signal,extractPose,photoDetails,presetFiles,localPresets,options}) {
   const q=s=>root.querySelector(s), dialog=q('dialog'), form=q('form'),submit=q('button[type=submit]')
   const error=text=>{
     q('#error').textContent=text
@@ -60,7 +60,7 @@ export function dialogs({root,session,state,person,ui,stage,report,select,refres
     if(!dialog.open) dialog.showModal()
     return valid
   }
-  const presets=presetDialog({session,ui,form,submit,show,error,select,refresh,report,signal,extractPose,photoDetails,presetFiles,localPresets})
+  const presets=presetDialog({session,ui,form,submit,show,error,select,refresh,report,signal,extractPose,photoDetails,presetFiles,localPresets,provider:options.presetProvider})
   dialog.addEventListener('cancel',()=>{ticket++},{signal})
   function openPose(next,warnings=[],blank=false) {
     const result=session.replace(next)
@@ -132,7 +132,7 @@ export function dialogs({root,session,state,person,ui,stage,report,select,refres
             return openPose(loaded.session,loaded.warnings)
           }
           return openPose(createSession(readPose(raw,{width:raw?.canvas_width??+els.w.value,height:raw?.canvas_height??+els.h.value,
-            topology:els.layout.value,coordinates:els.units.value})))
+            topology:els.layout.value,coordinates:els.units.value}),{inferFaces:true}))
         })
       case 'export': return show('Export',choice('project','Editable project','JSON with original pose, rigs and controls','save')+choice('pose','2D landmarks','JSON in the source layout and units','code')+check('flatten','Zero hidden confidence in 2D landmarks')+choice('png','Clean pose guide','PNG on black without overlays','image'))
       case 'project':case 'pose':case 'png':return exportFile(name)
@@ -149,11 +149,12 @@ export function dialogs({root,session,state,person,ui,stage,report,select,refres
         return
       }
       case 'removeImage':ui.image?.close();ui.image=null;stage.render();return close()
-      case 'person':return show('Person options',btn('newPerson','Add person','plus')+(person()?btn('duplicate','Duplicate person','copy')+btn('transform','Move, scale or rotate','move')+
-        '<div class="row">'+btn('earlier','Move earlier','','fill')+btn('later','Move later','','fill')+'</div>'+btn('delete','Delete person','trash','danger'):'')+btn('crop','Crop or resize canvas','fit')+btn('reset','Reset entire pose','reset'))
+      case 'person':return show('Person options',options.single?btn('transform','Move, scale or rotate','move')+btn('reset','Reset entire pose','reset'):btn('newPerson','Add person','plus')+(person()?btn('duplicate','Duplicate person','copy')+btn('transform','Move, scale or rotate','move')+
+        '<div class="row">'+btn('earlier','Move earlier','','fill')+btn('later','Move later','','fill')+'</div>'+btn('delete','Delete person','trash','danger'):'')+(options.fixedCanvas?'':btn('crop','Crop or resize canvas','fit'))+btn('reset','Reset entire pose','reset'))
       case 'delete':return show('Delete person?','<p>Remove the selected person and their editing controls.</p>','Delete person',()=>session.remove(id))
       case 'reset':return show('Reset entire pose?','<p>Restore all people and landmarks from the original drawing.</p>','Reset pose',()=>session.reset())
       case 'newPerson':case 'duplicate':{
+        if(session.document.people.length>=options.maxPeople) return error('Maximum number of people reached.')
         const result=name==='newPerson'?session.add():session.duplicate(id)
         if(!report(result)) return error(message(result))
         select(result.id,name==='newPerson'?'joints':part,false)
@@ -181,7 +182,7 @@ export function dialogs({root,session,state,person,ui,stage,report,select,refres
         return show('Point coordinates','<div class="fields">'+field('x','X (px)',x)+field('y','Y (px)',y)+'</div>',
           p?.present?'Move point':'Place point',els=>{
             ui.placing=false
-            return session[p?.present?'move':'place'](id,ref,+els.x.value,+els.y.value)
+            return session[p?.present?'move':'place'](id,ref,+els.x.value,+els.y.value,ui.allowOutside)
           })
       }
       case 'arm':return show('Forearm rotation',dropdown('arm','Side',[['leftHand','Left'],['rightHand','Right']],part)+
@@ -235,7 +236,7 @@ export function dialogs({root,session,state,person,ui,stage,report,select,refres
         const theta=+els.angle.value*Math.PI/180
         const a=Math.cos(theta)*els.scale.value,b=Math.sin(theta)*els.scale.value
         const x=doc.width/2,y=doc.height/2
-        return session.transform(selected,[a,b,-b,a,x-x*a+y*b+(+els.dx.value),y-x*b-y*a+(+els.dy.value)])
+        return session.transform(selected,[a,b,-b,a,x-x*a+y*b+(+els.dx.value),y-x*b-y*a+(+els.dy.value)],'person',ui.allowOutside)
       })
     }
   }

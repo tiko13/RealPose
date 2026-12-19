@@ -67,6 +67,21 @@ test('frame limit includes fingertips and can be relaxed only for the rotation b
   assert.equal(restored.rotateJoint(id,ref,-90,'yes').code,'INVALID_CONTROL')
 })
 
+test('off-frame wrist moves carry the hand and restore its controls',()=>{
+  const s=session(),ref=body(4)
+  ok(s.edit(id,'rightHand',{angles:{pitch:5}}))
+  const initial=points(s)
+  assert.equal(s.move(id,ref,-80,600).code,'OUT_OF_BOUNDS')
+  ok(s.move(id,ref,-80,600,true))
+  const dx=-80-initial.body[4].x
+  points(s).rightHand.forEach((p,i)=>assert.ok(Math.abs(p.x-initial.rightHand[i].x-dx)<1e-8))
+  const restored=loadProject(saveProject(s))
+  assert.deepEqual(restored.warnings,[])
+  assert.equal(restored.session.state(id,'rightHand').angles.pitch,5)
+  ok(s.undo())
+  assert.equal(points(s),initial)
+})
+
 test('hips and knees turn only their leg, and an ankle swings around its knee',()=>{
   const pose=samplePose()
   pose.people[0].pose_keypoints_2d.splice(24,9,300,600,1,300,750,1,300,950,1)

@@ -10,6 +10,8 @@ const snap=(v,e)=>e.shiftKey?Math.round(v/15)*15:v
 
 /** One frozen pointer or keyboard transaction per mounted view. */
 export function bindInput({root,canvas,ui,session,stage,state,action,report,refresh,select,signal}) {
+  // A hidden host frame can import the editor but suspend its animation frames.
+  const owner=canvas.ownerDocument.defaultView
   let drag=null,frame=0,last=null,space=false
   const on=(t,event,callback)=>t.addEventListener(event,callback,{signal,passive:false})
   const local=(e,rect)=>({x:e.clientX-rect.left,y:e.clientY-rect.top})
@@ -17,7 +19,7 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
   function finish(ok=false,e=null) {
     if(!drag) return
     const d=drag
-    cancelAnimationFrame(frame);frame=0
+    owner.cancelAnimationFrame(frame);frame=0
     if(ok&&e&&d.sample) d.sample(e)
     drag=null
     ui.turn=null
@@ -36,6 +38,15 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
     drag={element,pointerId:e.pointerId,sample,pan,start:stage.getView()}
   }
   function preview(changes) { report(session.preview(selectionChange(ui,changes))) }
+  function position(ref,point,dx,dy,flip) {
+    const {allowOutside,dragLayer}=ui
+    if(dragLayer!=='joint') {
+      const layer=dragLayer==='person'?'person':ref.part==='face'?'head':ref.part
+      return {translate:{dx,dy,layer,allowOutside}}
+    }
+    const move={ref,x:point.x+dx,y:point.y+dy,allowOutside}
+    return ui.reach?{reach:{...move,flip}}:{move}
+  }
   function onJointRing(f,p,touch,hit,zoom) {
     // A landmark directly under the pointer stays selectable through the ring.
     if(!f||hit?.distance*zoom<(touch?11:6)) return false
@@ -95,13 +106,13 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
     const hit=hitTest(doc,p0,radius,{hidden:ui.mode==='joints'})
     if(ui.mode==='joints') {
       if(ui.placing) {
-        if(report(session.place(ui.id,ui.ref,p0.x,p0.y))) {
+        if(report(session.place(ui.id,ui.ref,p0.x,p0.y,ui.allowOutside))) {
           ui.placing=false;ui.showRing=true;refresh()
         }
         return
       }
       const f=stage.jointFrame()
-      if(onJointRing(f,start,e.pointerType==='touch',hit,view[0])) {
+      if(ui.dragLayer==='joint'&&!ui.reach&&onJointRing(f,start,e.pointerType==='touch',hit,view[0])) {
         const {ref,allowOutside}=ui
         return dragAngle(e,rect,f.pivot,(delta,evt,start)=>{
           const degrees=snap(delta,evt),previous=ui.turn
@@ -111,15 +122,16 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
           report(result)
         })
       }
+      if(ui.reach&&hit&&(hit.ref.part!=='body'||![4,7,10,13].includes(hit.ref.index))) return
       if(!hit) {
         ui.showRing=false;refresh()
         return pan()
       }
       if(hit.id!==ui.id) select(hit.id,'joints',false)
-      ui.ref=hit.ref;ui.showRing=true;refresh()
+      ui.ref=hit.ref;ui.showRing=!ui.reach&&ui.dragLayer==='joint';refresh()
       capture(t,e,evt=>{
         const {x,y}=transform(toDoc,local(evt,rect))
-        preview({move:{ref:hit.ref,x:hit.point.x+(x-p0.x),y:hit.point.y+(y-p0.y)}})
+        preview(position(hit.ref,hit.point,x-p0.x,y-p0.y,evt.altKey))
       })
       return
     }
@@ -191,7 +203,7 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
     if(drag&&drag.pointerId===e.pointerId) {
       if(!drag.element.hasPointerCapture(e.pointerId)) return finish()
       last=e
-      if(!frame) frame=requestAnimationFrame(()=>{frame=0;drag?.sample(last)})
+      if(!frame) frame=owner.requestAnimationFrame(()=>{frame=0;drag?.sample(last)})
     } else if(!drag&&e.target===canvas) {
       const p=local(e,canvas.getBoundingClientRect())
       if(space||ui.pan||ui.guide) canvas.style.cursor='grab'
@@ -237,6 +249,16 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
       }
       return
     }
+    if(t===canvas&&ui.mode==='joints'&&e.key.startsWith('Arrow')) {
+      e.preventDefault()
+      if(drag) return
+      const {ref,id}=ui,step=e.shiftKey?10:1
+      const point=session.document.people.find(p=>p.id===id)?.parts[ref.part][ref.index]
+      if(!point?.present) return
+      const dx=step*((e.key==='ArrowRight'?1:0)-(e.key==='ArrowLeft'?1:0))
+      const dy=step*((e.key==='ArrowDown'?1:0)-(e.key==='ArrowUp'?1:0))
+      return report(session.edit(id,'person',position(ref,point,dx,dy,e.altKey)))
+    }
     if(e.altKey) return
     if(e.code==='Space'&&t===canvas) {space=true;e.preventDefault()}
     if(t.matches('input[type=range][data-control]')&&e.key.startsWith('Arrow')) {
@@ -260,6 +282,6 @@ export function bindInput({root,canvas,ui,session,stage,state,action,report,refr
     if(drag?.keyboard&&e.key.startsWith('Arrow')) finish(true)
   })
   on(root,'focusout',e=>{if(drag?.keyboard===e.target) finish(true)})
-  on(window,'blur',()=>{space=false;finish()})
+  on(owner,'blur',()=>{space=false;finish()})
   return {cancel:()=>finish(),invalidate:()=>{if(drag&&!drag.pan&&!session.active) finish()}}
 }

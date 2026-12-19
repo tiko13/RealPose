@@ -27,9 +27,9 @@ function meta(doc) {
     personOrder:doc.people.map(p=>p.id)
   }
 }
-function hidden(person) {
+function hidden(person,automatic=false) {
   const refs=[]
-  for(const part of parts) person.parts[part].forEach((p,index)=>{if(!p.visible) refs.push({part,index})})
+  for(const part of parts) person.parts[part].forEach((p,index)=>{if(automatic?p.occluded:!p.visible) refs.push({part,index})})
   return refs
 }
 /** Save a single committed revision. Neither history nor a live draft leaks across the boundary.
@@ -41,7 +41,7 @@ export function saveProject(session) {
   const metadata=meta(doc)
   const flattened=decode(currentPose,metadata)
   const editsByPerson=Object.fromEntries(doc.people.map((person,i)=>{
-    const record={hidden:hidden(person),sourceId:signature([currentPose.people[i].id,currentPose.people[i].person_id])}
+    const record={hidden:hidden(person),occluded:hidden(person,true),sourceId:signature([currentPose.people[i].id,currentPose.people[i].person_id])}
     for(const part of rigParts) {
       const state=models[person.id][part]
       if(!state.rig) continue
@@ -49,7 +49,7 @@ export function saveProject(session) {
     }
     return [person.id,record]
   }))
-  const original={...meta(start.doc),hidden:start.doc.people.map(hidden),
+  const original={...meta(start.doc),hidden:start.doc.people.map(p=>hidden(p)),occluded:start.doc.people.map(p=>hidden(p,true)),
     options:start.doc.people.map(p=>start.models[p.id].head.options),
     signature:signature(originalPose)}
   const data=plain({schemaVersion:1,...metadata,currentPose,originalPose,original,editsByPerson,
@@ -62,10 +62,16 @@ function decode(pose,info,useIds=true) {
   return readPose(pose,{topology:info.layout??info.topologyId,coordinates:info.coordinateConvention,
     width:info.canvas?.width,height:info.canvas?.height,ids:useIds?info.personOrder:undefined})
 }
-function showHidden(person,refs) {
+function showHidden(person,refs,occluded=[]) {
   if(!Array.isArray(refs)||!refs.every(r=>validRef(r)&&person.parts[r.part][r.index]?.present))
     throw diagnostic('INVALID_VISIBILITY')
   for(const ref of refs) person.parts[ref.part][ref.index].visible=false
+  if(!Array.isArray(occluded)||occluded.length>75) throw diagnostic('INVALID_VISIBILITY')
+  for(const ref of occluded) {
+    if(!validRef(ref)||owner(ref)!=='head'||!person.parts[ref.part][ref.index]?.present)
+      throw diagnostic('INVALID_VISIBILITY')
+    person.parts[ref.part][ref.index].occluded=true
+  }
 }
 function equivalent(left,right) {
   if(typeof left==='number') return Number.isFinite(right)&&Math.abs(left-right)<=1e-8
@@ -94,7 +100,22 @@ function restorePart(doc,person,part,saved) {
     if(part==='body'||!validOrientation(rig.inherited)) throw diagnostic('INVALID_ORIENTATION')
     Object.assign(fitted.rig,{inherited:[...rig.inherited]})
   }
-  if(!fitted.rig||!equivalent({...fitted.rig,parent:rig.parent},rig)||!equivalent(fitted.rest,rest))
+  // Match the exact prior head ranges as well as today's. Recompute the
+  // limits from observations and never apply values from the saved file.
+  const expected={...fitted.rig,parent:rig.parent}
+  if(part==='head'&&fitted.rig&&'baseline' in fitted.rig) {
+    const limited=fitted.quality==='limited'
+    const oldRange=(axis,limit)=>{
+      if(!fitted.axes.includes(axis)) return [0,0]
+      const value=fitted.rig.baseline[axis],step=limited?15:Infinity
+      return [Math.max(-step,Math.min(0,-limit-value)),Math.min(step,Math.max(0,limit-value))]
+    }
+    const previous={yaw:oldRange('yaw',30),pitch:oldRange('pitch',20),roll:[-360,360]}
+    const locked={yaw:[0,0],pitch:[0,0],roll:[-360,360]}
+    if(equivalent(previous,rig.limits)||
+      (limited&&!options.confirmed&&equivalent(locked,rig.limits))) expected.limits=rig.limits
+  }
+  if(!fitted.rig||!equivalent(expected,rig)||!equivalent(fitted.rest,rest))
     throw diagnostic('STALE_RIG')
   fitted.rig.parent=[...rig.parent]
   const state=parameters(fitted,part==='body'?{angles,segments:saved.segments}:
@@ -141,13 +162,14 @@ export function loadProject(project,options={}) {
     if(signature([meta(candidate),project.original])!==project.signature ||
       signature(project.originalPose)!==project.original.signature) throw diagnostic('STALE_METADATA')
     const start=decode(project.originalPose,project.original)
-    start.people.forEach((p,i)=>showHidden(p,project.original.hidden[i]))
+    start.people.forEach((p,i)=>showHidden(p,project.original.hidden[i],project.original.occluded?.[i]))
     const first=project.original.options[0]
-    const session=new Session(start,{...options,frontal:first?.frontal,mirror:first?.mirror})
+    const session=new Session(start,{...options,inferFaces:false,frontal:first?.frontal,
+      mirror:first?.inferred?undefined:first?.mirror},project.original.options)
     for(const p of candidate.people) {
       const record=project.editsByPerson[p.id]
       if(!record||record.sourceId!==signature([p.source.id,p.source.person_id])) throw diagnostic('IDENTITY_MISMATCH')
-      showHidden(p,record.hidden)
+      showHidden(p,record.hidden,record.occluded)
     }
     /** @type {Frame['models']} */
     const models={}
