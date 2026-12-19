@@ -1,0 +1,197 @@
+{
+  "name": "realpose",
+  "version": "1.0.0",
+  "description": "Position 2D pose landmarks in 3D with a local editor and headless JavaScript API",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tiko13/RealPose.git"
+  },
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "sideEffects": false,
+  "files": [
+    "CHANGELOG.md",
+    "docs/editor.md",
+    "docs/hand.md",
+    "docs/head.md",
+    "docs/head-rotation.png",
+    "docs/pose-rotation.gif",
+    "docs/performance.md",
+    "docs/review.md",
+    "docs/session.md",
+    "docs/topology.md",
+    "examples/editor/detection.js",
+    "examples/editor/index.html",
+    "examples/editor/main.js",
+    "examples/editor/vision/LICENSE",
+    "examples/editor/vision/NOTICE",
+    "examples/editor/vision/README.md",
+    "examples/editor/vision/face_landmarker.task",
+    "examples/editor/vision/hand_landmarker.task",
+    "examples/editor/vision/holistic_landmarker.task",
+    "examples/editor/vision/vision_bundle.js",
+    "examples/editor/vision/vision_wasm_internal.js",
+    "examples/editor/vision/vision_wasm_internal.wasm",
+    "examples/editor/vision/worker.js",
+    "examples/headless.js",
+    "examples/host/index.html",
+    "examples/host/main.js",
+    "examples/minimal/index.html",
+    "examples/minimal/main.js",
+    "examples/sample.js",
+    "schema/project-v1.json",
+    "preset-files.js",
+    "server.js",
+    "src/adapters/index.js",
+    "src/body/index.js",
+    "src/canvas/index.js",
+    "src/controls/dialogs.js",
+    "src/controls/drop.js",
+    "src/controls/index.js",
+    "src/controls/input.js",
+    "src/controls/people.js",
+    "src/controls/presets.js",
+    "src/controls/stage.js",
+    "src/controls/theme.js",
+    "src/controls/ui.js",
+    "src/core/fit.js",
+    "src/core/index.js",
+    "src/defaults/expressions.js",
+    "src/defaults/gestures.js",
+    "src/defaults/poses.js",
+    "src/expression/index.js",
+    "src/gesture/index.js",
+    "src/gesture/kinematics.js",
+    "src/hand/index.js",
+    "src/hand/template.js",
+    "src/head/contour.js",
+    "src/head/fit.js",
+    "src/head/index.js",
+    "src/head/template.js",
+    "src/hosts/index.js",
+    "src/index.js",
+    "src/session/body.js",
+    "src/session/index.js",
+    "src/session/joints.js",
+    "src/session/model.js",
+    "src/session/presets.js",
+    "src/session/project.js",
+    "src/session/session.js",
+    "src/topology/index.js",
+    "types/adapters/index.d.ts",
+    "types/body/index.d.ts",
+    "types/canvas/index.d.ts",
+    "types/controls/dialogs.d.ts",
+    "types/controls/drop.d.ts",
+    "types/controls/index.d.ts",
+    "types/controls/input.d.ts",
+    "types/controls/people.d.ts",
+    "types/controls/presets.d.ts",
+    "types/controls/stage.d.ts",
+    "types/controls/theme.d.ts",
+    "types/controls/ui.d.ts",
+    "types/core/fit.d.ts",
+    "types/core/index.d.ts",
+    "types/defaults/expressions.d.ts",
+    "types/defaults/gestures.d.ts",
+    "types/defaults/poses.d.ts",
+    "types/expression/index.d.ts",
+    "types/gesture/index.d.ts",
+    "types/gesture/kinematics.d.ts",
+    "types/hand/index.d.ts",
+    "types/hand/template.d.ts",
+    "types/head/contour.d.ts",
+    "types/head/fit.d.ts",
+    "types/head/index.d.ts",
+    "types/head/template.d.ts",
+    "types/hosts/index.d.ts",
+    "types/index.d.ts",
+    "types/session/body.d.ts",
+    "types/session/index.d.ts",
+    "types/session/joints.d.ts",
+    "types/session/model.d.ts",
+    "types/session/presets.d.ts",
+    "types/session/project.d.ts",
+    "types/session/session.d.ts",
+    "types/topology/index.d.ts"
+  ],
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./core": {
+      "types": "./types/core/index.d.ts",
+      "import": "./src/core/index.js"
+    },
+    "./topology": {
+      "types": "./types/topology/index.d.ts",
+      "import": "./src/topology/index.js"
+    },
+    "./adapters": {
+      "types": "./types/adapters/index.d.ts",
+      "import": "./src/adapters/index.js"
+    },
+    "./body": {
+      "types": "./types/body/index.d.ts",
+      "import": "./src/body/index.js"
+    },
+    "./head": {
+      "types": "./types/head/index.d.ts",
+      "import": "./src/head/index.js"
+    },
+    "./session": {
+      "types": "./types/session/index.d.ts",
+      "import": "./src/session/index.js"
+    },
+    "./canvas": {
+      "types": "./types/canvas/index.d.ts",
+      "import": "./src/canvas/index.js"
+    },
+    "./controls": {
+      "types": "./types/controls/index.d.ts",
+      "import": "./src/controls/index.js"
+    },
+    "./expression": {
+      "types": "./types/expression/index.d.ts",
+      "import": "./src/expression/index.js"
+    },
+    "./hand": {
+      "types": "./types/hand/index.d.ts",
+      "import": "./src/hand/index.js"
+    },
+    "./gesture": {
+      "types": "./types/gesture/index.d.ts",
+      "import": "./src/gesture/index.js"
+    },
+    "./hosts": {
+      "types": "./types/hosts/index.d.ts",
+      "import": "./src/hosts/index.js"
+    },
+    "./schema": "./schema/project-v1.json",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "tsc -p tsconfig.json && node scripts/offline.js",
+    "review": "node scripts/review.js",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node scripts/browser.js",
+    "test:consumer": "node scripts/consumer.js",
+    "bench": "node scripts/bench.js",
+    "verify": "npm run check:privacy && npm run build && npm test && npm run test:consumer && npm run test:browser",
+    "prepack": "npm run check:privacy && npm run build",
+    "check:privacy": "node scripts/privacy.js"
+  },
+  "devDependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2",
+    "playwright": "1.62.1",
+    "typescript": "5.9.3"
+  }
+}

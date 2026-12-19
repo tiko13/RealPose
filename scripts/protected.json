@@ -1,0 +1,20 @@
+{
+  "examples/editor/vision/LICENSE": "8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8",
+  "examples/editor/vision/NOTICE": "44210917e6f97ec62d50fdf5910325779fa61b3007cbeaf688476ebeffd043db",
+  "examples/editor/vision/face_landmarker.task": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+  "examples/editor/vision/hand_landmarker.task": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1",
+  "examples/editor/vision/holistic_landmarker.task": "e2dab61191e2dcd0a15f943d8e3ed1dce13c82dfa597b9dd39f562975a50c3f8",
+  "examples/editor/vision/vision_bundle.js": "75fe3a1338859a4537546104d5eceaaab01ccbb3fe85323d9667cdcd8dd3c47f",
+  "examples/editor/vision/vision_wasm_internal.js": "67b4ad679449712b3711f2979a580f893980e05e6ccec74c89149094387ed8b4",
+  "examples/editor/vision/vision_wasm_internal.wasm": "19a52123f13011bc106556d5c40f5deda922e01220ebb9acca9b2c7292bd0122",
+  "examples/sample.js": "649c2f1890733372fe15611766e48e93390bb64279ded67270fb51cffe43a140",
+  "src/defaults/expressions.js": "342c3d4a02510bc23edbe65e880b5c22f5745d43639d8552ff68954a7a8ca389",
+  "src/defaults/gestures.js": "f751298d4b678fa4838eae16b2b10eb69ff11a6135b5ee06be8c939699309949",
+  "src/defaults/poses.js": "8184a4ad6f64f1aeb3794a76f76722f9fccf518a8ea2f41ed56f2c193fc998ad",
+  "src/hand/template.js": "3db5ac00599c22aab7bd498dd84e1caa9d0a0bf02aea776a136eaf24c0f861bc",
+  "src/head/template.js": "1a9cd3e0590262798b1b40f79db846811bf2ce78b069874caea2180a3ba79449",
+  "tests/fixtures/five.json": "162571bdabce82a93449dbfe62a4e389e1d3a31601594626283166599036bad9",
+  "tests/fixtures/head.js": "8dbc21b977621838852d3a8a869cf101156191ed45c97ce7ed2d4e5e9c89845d",
+  "docs/pose-rotation.gif": "e0fc9d65be4d2417a9a14da95f9582742bc20f4085b840f2f8cad98d204f10cf",
+  "docs/head-rotation.png": "3f7b27ca41b6551f0cafc012c3a6e132883bea48f666c59a2d7de3252dc78c39"
+}

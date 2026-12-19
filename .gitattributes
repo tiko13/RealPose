@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.task binary
+*.wasm binary
+/examples/editor/vision/vision_*.js -text
+/examples/editor/vision/LICENSE -text
+/examples/editor/vision/NOTICE -text
+*.gif binary
+*.png binary

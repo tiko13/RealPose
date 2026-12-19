@@ -1,0 +1,554 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RealPose project v1",
+  "description": "Portable editing record. loadProject additionally validates mapping, confidence, rig consistency and reprojection.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "canvas": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32768
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 32768
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ]
+    },
+    "topologyId": {
+      "type": "string"
+    },
+    "coordinateConvention": {
+      "enum": [
+        "pixels",
+        "normalized",
+        "signed"
+      ]
+    },
+    "personOrder": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "minItems": 0,
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "original": {
+      "type": "object",
+      "properties": {
+        "canvas": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 32768
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 32768
+            }
+          },
+          "required": [
+            "width",
+            "height"
+          ]
+        },
+        "topologyId": {
+          "type": "string"
+        },
+        "coordinateConvention": {
+          "enum": [
+            "pixels",
+            "normalized",
+            "signed"
+          ]
+        },
+        "personOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 0,
+          "maxItems": 256,
+          "uniqueItems": true
+        },
+        "hidden": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/hidden"
+          },
+          "minItems": 0,
+          "maxItems": 256
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 256
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$"
+        }
+      },
+      "required": [
+        "canvas",
+        "topologyId",
+        "coordinateConvention",
+        "personOrder",
+        "hidden",
+        "options",
+        "signature"
+      ]
+    },
+    "currentPose": {
+      "$ref": "#/$defs/pose"
+    },
+    "originalPose": {
+      "$ref": "#/$defs/pose"
+    },
+    "editsByPerson": {
+      "type": "object",
+      "maxProperties": 256,
+      "additionalProperties": {
+        "$ref": "#/$defs/record"
+      }
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "canvas",
+    "topologyId",
+    "coordinateConvention",
+    "personOrder",
+    "original",
+    "currentPose",
+    "originalPose",
+    "editsByPerson",
+    "signature"
+  ],
+  "$defs": {
+    "pose": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "minItems": 0,
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "people"
+      ]
+    },
+    "xy": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "angles": {
+      "type": "object",
+      "properties": {
+        "yaw": {
+          "type": "number"
+        },
+        "pitch": {
+          "type": "number"
+        },
+        "roll": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "yaw",
+        "pitch",
+        "roll"
+      ]
+    },
+    "ref": {
+      "type": "object",
+      "properties": {
+        "part": {
+          "enum": [
+            "body",
+            "face",
+            "leftHand",
+            "rightHand"
+          ]
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 69
+        }
+      },
+      "required": [
+        "part",
+        "index"
+      ]
+    },
+    "hidden": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ref"
+      },
+      "minItems": 0,
+      "maxItems": 130
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "local": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "ref": {
+          "$ref": "#/$defs/ref"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "local",
+        "ref"
+      ]
+    },
+    "rig": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "templateVersion": {
+          "const": 1
+        },
+        "part": {
+          "enum": [
+            "head",
+            "leftHand",
+            "rightHand",
+            "body"
+          ]
+        },
+        "pivot": {
+          "$ref": "#/$defs/xy"
+        },
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "parent": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 6,
+          "maxItems": 6
+        },
+        "baseline": {
+          "$ref": "#/$defs/angles"
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "yaw": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "pitch": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "roll": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "yaw",
+            "pitch",
+            "roll"
+          ]
+        },
+        "quality": {
+          "enum": [
+            "full",
+            "limited",
+            "rollOnly"
+          ]
+        },
+        "mirror": {
+          "type": "boolean"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 1,
+          "maxItems": 75
+        }
+      },
+      "required": [
+        "version",
+        "templateVersion",
+        "part",
+        "pivot",
+        "scale",
+        "parent",
+        "baseline",
+        "limits",
+        "quality",
+        "mirror",
+        "points"
+      ]
+    },
+    "gesture": {
+      "type": "object",
+      "properties": {
+        "preset": {
+          "enum": [
+            null,
+            "Open",
+            "Fist",
+            "Point",
+            "V sign",
+            "Thumbs up",
+            "Pinch"
+          ]
+        },
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "curl": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "spread": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "opposition": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "enum": [
+                    4,
+                    8,
+                    12,
+                    16,
+                    20
+                  ]
+                },
+                "local": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "required": [
+                "index",
+                "local"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "preset",
+        "intensity",
+        "curl",
+        "spread",
+        "opposition",
+        "target"
+      ]
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "rig": {
+          "$ref": "#/$defs/rig"
+        },
+        "angles": {
+          "$ref": "#/$defs/angles"
+        },
+        "segments": {
+          "type": "object",
+          "propertyNames": {"enum": ["torso", "rightArm", "rightForearm", "leftArm", "leftForearm", "rightThigh", "rightShin", "leftThigh", "leftShin"]},
+          "additionalProperties": {"$ref": "#/$defs/angles"}
+        },
+        "bindings": {"type": "object"},
+        "expression": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        },
+        "gesture": {
+          "$ref": "#/$defs/gesture"
+        },
+        "contour": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "object"
+        },
+        "rest": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 6,
+            "maxItems": 6,
+            "prefixItems": [
+              {
+                "enum": [
+                  "body",
+                  "face",
+                  "leftHand",
+                  "rightHand"
+                ]
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 75
+        },
+        "currentPointSignature": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$"
+        }
+      },
+      "required": [
+        "rig",
+        "angles",
+        "expression",
+        "gesture",
+        "contour",
+        "options",
+        "rest",
+        "currentPointSignature"
+      ]
+    },
+    "record": {
+      "type": "object",
+      "properties": {
+        "sourceId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$"
+        },
+        "hidden": {
+          "$ref": "#/$defs/hidden"
+        },
+        "head": {
+          "$ref": "#/$defs/state"
+        },
+        "body": {
+          "$ref": "#/$defs/state"
+        },
+        "leftHand": {
+          "$ref": "#/$defs/state"
+        },
+        "rightHand": {
+          "$ref": "#/$defs/state"
+        }
+      },
+      "required": [
+        "sourceId",
+        "hidden"
+      ]
+    }
+  }
+}

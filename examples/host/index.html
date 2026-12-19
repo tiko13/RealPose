@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference and scene drafts • RealPose</title>
+<style>
+*{box-sizing:border-box}body{display:grid;grid-template-rows:auto 1fr;height:100dvh;margin:0;color:#ddd;background:#15171a;font:14px system-ui}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 20px}
+button{color:#111;background:#ffa675;border:none;border-radius:6px;padding:8px 12px;cursor:pointer;font:inherit}
+main{min-height:0}output{color:#a1e5c4}a{color:#ffb88c}
+</style>
+<header><strong>Host draft</strong><button id="apply">Apply reference</button><button id="cancel">Cancel</button>
+<button id="scene">Edit character</button><button id="outer" hidden>Apply scene</button>
+<a hidden download="scene.json">Download scene</a><output role="status">Edits are local to this tab.</output></header>
+<main></main>
+<script type="module" src="./main.js"></script>
+</html>

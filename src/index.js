@@ -1,0 +1,25 @@
+/** @typedef {import('./adapters/index.js').Document} Document
+ * @typedef {import('./adapters/index.js').ReadOptions} ReadOptions
+ * @typedef {import('./topology/index.js').Layout} Layout
+ * @typedef {import('./session/project.js').Project} Project
+ * @typedef {import('./session/session.js').SessionOptions} SessionOptions
+ * @typedef {import('./session/model.js').Changes} Changes
+ * @typedef {import('./head/index.js').HeadRig} HeadRig
+ * @typedef {import('./head/index.js').HeadFit} HeadFit
+ * @typedef {import('./hand/index.js').HandRig} HandRig
+ * @typedef {import('./hand/index.js').HandFit} HandFit
+ * @typedef {import('./body/index.js').BodyRig} BodyRig
+ * @typedef {import('./body/index.js').BodyFit} BodyFit
+ * @typedef {import('./body/index.js').Segments} Segments
+ * @typedef {import('./expression/index.js').Expression} Expression
+ * @typedef {import('./gesture/index.js').Gesture} Gesture
+ */
+export * from './core/index.js'
+export {fitBody,projectBody} from './body/index.js'
+export {fitHead,headTemplate,createFace,projectHead} from './head/index.js'
+export {handTemplate,createHand,fitHand,repairHand,projectHand} from './hand/index.js'
+export {expressionControls,expressionPresets,validExpression,deformFace} from './expression/index.js'
+export {gestureControls,resetGesture,gesturePresets,solveGesture,gestureTarget} from './gesture/index.js'
+export {readPose,writePose,applyPatch,readPoints,writePoints} from './adapters/index.js'
+export {resolveLayout} from './topology/index.js'
+export * from './session/index.js'
